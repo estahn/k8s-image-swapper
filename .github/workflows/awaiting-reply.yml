@@ -14,7 +14,7 @@ jobs:
     name: Toggle label upon reply
     steps:
       - name: Toggle label
-        uses: jd-0001/gh-action-toggle-awaiting-reply-label@v2.1.2
+        uses: jd-0001/gh-action-toggle-awaiting-reply-label@ae28393ece8fe1275ab6e2fb87b522bb4e45910b # v2.1.2
         with:
           label: awaiting-reply
           exclude-members: estahn
