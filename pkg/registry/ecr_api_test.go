@@ -12,6 +12,7 @@ import (
 	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
 	"github.com/dgraph-io/ristretto"
 	"github.com/estahn/k8s-image-swapper/pkg/config"
+	"github.com/go-co-op/gocron"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -117,4 +118,42 @@ func TestECRRequestAuthTokenEmpty(t *testing.T) {
 
 	_, _, err := client.requestAuthToken()
 	assert.Error(t, err)
+}
+
+func newTokenTestClient(t *testing.T, expiresAt time.Time) *ECRClient {
+	t.Helper()
+	api := &fakeECRAPI{authOutput: &ecr.GetAuthorizationTokenOutput{
+		AuthorizationData: []ecrtypes.AuthorizationData{{
+			AuthorizationToken: aws.String(base64.StdEncoding.EncodeToString([]byte("AWS:secret"))),
+			ExpiresAt:          &expiresAt,
+		}},
+	}}
+	client := newTestECRClient(t, api, config.ECROptions{})
+	client.scheduler = gocron.NewScheduler(time.UTC)
+	client.scheduler.StartAsync()
+	t.Cleanup(client.scheduler.Stop)
+	return client
+}
+
+func TestECRScheduleTokenRenewal(t *testing.T) {
+	expiresAt := time.Now().Add(12 * time.Hour)
+	client := newTokenTestClient(t, expiresAt)
+
+	require.NoError(t, client.scheduleTokenRenewal())
+	assert.Equal(t, "AWS:secret", client.Credentials())
+
+	jobs := client.scheduler.Jobs()
+	require.Len(t, jobs, 1)
+	assert.WithinDuration(t, expiresAt.Add(-2*time.Minute), jobs[0].NextRun(), time.Second)
+}
+
+func TestECRScheduleTokenRenewalExpiredToken(t *testing.T) {
+	client := newTokenTestClient(t, time.Date(2015, 1, 1, 0, 0, 0, 0, time.UTC))
+
+	require.NoError(t, client.scheduleTokenRenewal())
+
+	// An already expired token must not trigger an immediate renewal loop.
+	jobs := client.scheduler.Jobs()
+	require.Len(t, jobs, 1)
+	assert.WithinDuration(t, time.Now().Add(minTokenRenewalDelay), jobs[0].NextRun(), 5*time.Second)
 }

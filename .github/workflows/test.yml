@@ -81,6 +81,38 @@ jobs:
         fail_ci_if_error: true
         verbose: true
 
+  test-awsmock:
+    name: Test (AWS mock)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      moto:
+        image: motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219
+        ports:
+          - 5000:5000
+    steps:
+    - name: Install dependencies
+      run: sudo apt-get update && sudo apt-get install -y libdevmapper-dev libbtrfs-dev skopeo
+
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      with:
+        go-version-file: 'go.mod'
+        check-latest: true
+        cache: true
+
+    - name: Wait for moto
+      run: |
+        for i in $(seq 1 30); do curl -sf http://127.0.0.1:5000/moto-api/ >/dev/null && exit 0; sleep 1; done
+        echo "moto did not become ready"; exit 1
+
+    - name: Test
+      run: make test-awsmock
+
   image-scan:
     name: Image Scan
     runs-on: ubuntu-latest
