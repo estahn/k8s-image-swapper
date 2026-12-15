@@ -122,10 +122,11 @@ func TestAWSMockNewECRClient(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(dockerConfig), client.Endpoint())
 
-	// The token renewal job is scheduled before the token expires.
+	// moto returns a token that expired in 2015. The renewal must still be
+	// scheduled at least a minute out instead of looping immediately.
 	jobs := client.scheduler.Jobs()
 	require.Len(t, jobs, 1)
-	assert.True(t, jobs[0].NextRun().After(time.Now()))
+	assert.WithinDuration(t, time.Now().Add(minTokenRenewalDelay), jobs[0].NextRun(), 10*time.Second)
 }
 
 func TestAWSMockNewECRClientAssumeRole(t *testing.T) {

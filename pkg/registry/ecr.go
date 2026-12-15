@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand"
 	"os/exec"
+	"sync"
 	"time"
 
 	"github.com/containers/image/v5/docker/reference"
@@ -37,6 +38,7 @@ type ECRAPI interface {
 type ECRClient struct {
 	client        ECRAPI
 	ecrDomain     string
+	authTokenMu   sync.RWMutex
 	authToken     []byte
 	cache         *ristretto.Cache
 	scheduler     *gocron.Scheduler
@@ -94,6 +96,8 @@ func NewECRClient(clientConfig config.AWS) (*ECRClient, error) {
 }
 
 func (e *ECRClient) Credentials() string {
+	e.authTokenMu.RLock()
+	defer e.authTokenMu.RUnlock()
 	return string(e.authToken)
 }
 
@@ -291,6 +295,9 @@ func (e *ECRClient) requestAuthToken() ([]byte, time.Time, error) {
 	return authToken, *getAuthTokenOutput.AuthorizationData[0].ExpiresAt, nil
 }
 
+// minTokenRenewalDelay is the shortest time between two auth token renewals.
+const minTokenRenewalDelay = time.Minute
+
 // scheduleTokenRenewal sets a scheduler to execute token renewal before the token expires
 func (e *ECRClient) scheduleTokenRenewal() error {
 	token, expiryAt, err := e.requestAuthToken()
@@ -299,7 +306,15 @@ func (e *ECRClient) scheduleTokenRenewal() error {
 	}
 
 	renewalAt := expiryAt.Add(-2 * time.Minute)
+	// Never renew sooner than a minute from now, so a token that is already
+	// (or nearly) expired, or a skewed clock, can't cause a tight renewal loop.
+	if earliest := time.Now().Add(minTokenRenewalDelay); renewalAt.Before(earliest) {
+		renewalAt = earliest
+	}
+
+	e.authTokenMu.Lock()
 	e.authToken = token
+	e.authTokenMu.Unlock()
 
 	log.Debug().Time("expiryAt", expiryAt).Time("renewalAt", renewalAt).Msg("auth token set, schedule next token renewal")
 
