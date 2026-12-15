@@ -1,6 +1,9 @@
 SOURCE_FILES?=./...
 TEST_PATTERN?=.
 TEST_OPTIONS?=
+AWSMOCK_IMAGE?=motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219
+AWSMOCK_PORT?=5000
+AWSMOCK_CONTAINER?=k8s-image-swapper-awsmock
 
 .PHONY: help $(MAKECMDGOALS)
 .DEFAULT_GOAL := help
@@ -30,3 +33,13 @@ lint: ## Run linters
 
 e2e: ## Run end-to-end tests
 	go test -v -run TestHelmDeployment ./test
+
+awsmock-up: ## Start a moto server that emulates AWS (ECR, STS) on localhost
+	@docker inspect $(AWSMOCK_CONTAINER) >/dev/null 2>&1 || docker run -d --rm --name $(AWSMOCK_CONTAINER) -p 127.0.0.1:$(AWSMOCK_PORT):5000 $(AWSMOCK_IMAGE)
+	@for i in $$(seq 1 30); do curl -sf http://127.0.0.1:$(AWSMOCK_PORT)/moto-api/ >/dev/null && exit 0; sleep 1; done; echo "moto did not start"; exit 1
+
+awsmock-down: ## Stop the moto server started by awsmock-up
+	-docker stop $(AWSMOCK_CONTAINER)
+
+test-awsmock: ## Run the AWS integration tests against moto (needs awsmock-up; skopeo for the image copy test)
+	AWS_ENDPOINT_URL=http://127.0.0.1:$(AWSMOCK_PORT) go test $(TEST_OPTIONS) -tags awsmock -race -count=1 -run AWSMock -v ./pkg/registry/...
