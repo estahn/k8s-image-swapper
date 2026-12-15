@@ -10,6 +10,9 @@ on:
       - 'docs/**'
       - 'mkdocs.yml'
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.ref }}
   cancel-in-progress: true
@@ -81,6 +84,9 @@ jobs:
   image-scan:
     name: Image Scan
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
 
     - name: Install dependencies
