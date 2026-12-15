@@ -1,15 +1,32 @@
-name: Auto-Merge
+name: Dependabot
 on: pull_request
 
 permissions:
-  pull-requests: write
-  contents: write
+  contents: read
 
 jobs:
-  automerge:
+  dependabot:
     runs-on: ubuntu-latest
+    # Only Dependabot PRs from branches in this repository, judged by the PR author (not github.actor).
     if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == github.event.pull_request.head.repo.full_name
+    permissions:
+      pull-requests: write
+      contents: write
     steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      # Approve patch and minor updates only. Major updates need a manual review.
+      - name: Approve patch and minor updates
+        if: steps.metadata.outputs.update-type == 'version-update:semver-patch' || steps.metadata.outputs.update-type == 'version-update:semver-minor'
+        run: gh pr review --approve "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Auto-merge is enabled for every Dependabot PR; it only merges once the
+      # required review is in place, so major updates wait for a maintainer.
       - uses: peter-evans/enable-pull-request-automerge@a660677d5469627102a1c1e11409dd063606628d # v3
         with:
           pull-request-number: ${{ github.event.pull_request.number }}
