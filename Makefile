@@ -1,7 +1,7 @@
 SOURCE_FILES?=./...
 TEST_PATTERN?=.
 TEST_OPTIONS?=
-AWSMOCK_IMAGE?=motoserver/moto:5.2.7
+AWSMOCK_IMAGE?=motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219
 AWSMOCK_PORT?=5000
 AWSMOCK_CONTAINER?=k8s-image-swapper-awsmock
 
