@@ -7,10 +7,9 @@ import (
 	"testing"
 
 	"github.com/alitto/pond"
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/request"
-	"github.com/aws/aws-sdk-go/service/ecr"
-	"github.com/aws/aws-sdk-go/service/ecr/ecriface"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ecr"
+	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
 	"github.com/estahn/k8s-image-swapper/pkg/config"
 	"github.com/estahn/k8s-image-swapper/pkg/registry"
 	"github.com/estahn/k8s-image-swapper/pkg/secrets"
@@ -194,10 +193,10 @@ func TestFilterMatch(t *testing.T) {
 
 type mockECRClient struct {
 	mock.Mock
-	ecriface.ECRAPI
+	registry.ECRAPI
 }
 
-func (m *mockECRClient) CreateRepositoryWithContext(ctx context.Context, createRepositoryInput *ecr.CreateRepositoryInput, opts ...request.Option) (*ecr.CreateRepositoryOutput, error) {
+func (m *mockECRClient) CreateRepository(ctx context.Context, createRepositoryInput *ecr.CreateRepositoryInput, opts ...func(*ecr.Options)) (*ecr.CreateRepositoryOutput, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -239,19 +238,19 @@ func TestImageSwapper_Mutate(t *testing.T) {
 
 	for _, expectedRepository := range expectedRepositories {
 		ecrClient.On(
-			"CreateRepositoryWithContext",
+			"CreateRepository",
 			mock.AnythingOfType("*context.valueCtx"),
 			&ecr.CreateRepositoryInput{
-				ImageScanningConfiguration: &ecr.ImageScanningConfiguration{
-					ScanOnPush: aws.Bool(true),
+				ImageScanningConfiguration: &ecrtypes.ImageScanningConfiguration{
+					ScanOnPush: true,
 				},
-				EncryptionConfiguration: &ecr.EncryptionConfiguration{
-					EncryptionType: aws.String("AES256"),
+				EncryptionConfiguration: &ecrtypes.EncryptionConfiguration{
+					EncryptionType: ecrtypes.EncryptionTypeAes256,
 				},
-				ImageTagMutability: aws.String("MUTABLE"),
+				ImageTagMutability: ecrtypes.ImageTagMutabilityMutable,
 				RepositoryName:     aws.String(expectedRepository),
 				RegistryId:         aws.String("123456789"),
-				Tags: []*ecr.Tag{
+				Tags: []ecrtypes.Tag{
 					{
 						Key:   aws.String("CreatedBy"),
 						Value: aws.String("k8s-image-swapper"),
@@ -304,19 +303,19 @@ func TestImageSwapper_Mutate(t *testing.T) {
 func TestImageSwapper_MutateWithImagePullSecrets(t *testing.T) {
 	ecrClient := new(mockECRClient)
 	ecrClient.On(
-		"CreateRepositoryWithContext",
+		"CreateRepository",
 		mock.AnythingOfType("*context.valueCtx"),
 		&ecr.CreateRepositoryInput{
-			ImageScanningConfiguration: &ecr.ImageScanningConfiguration{
-				ScanOnPush: aws.Bool(true),
+			ImageScanningConfiguration: &ecrtypes.ImageScanningConfiguration{
+				ScanOnPush: true,
 			},
-			EncryptionConfiguration: &ecr.EncryptionConfiguration{
-				EncryptionType: aws.String("AES256"),
+			EncryptionConfiguration: &ecrtypes.EncryptionConfiguration{
+				EncryptionType: ecrtypes.EncryptionTypeAes256,
 			},
-			ImageTagMutability: aws.String("MUTABLE"),
+			ImageTagMutability: ecrtypes.ImageTagMutabilityMutable,
 			RegistryId:         aws.String("123456789"),
 			RepositoryName:     aws.String("docker.io/library/nginx"),
-			Tags: []*ecr.Tag{
+			Tags: []ecrtypes.Tag{
 				{
 					Key:   aws.String("CreatedBy"),
 					Value: aws.String("k8s-image-swapper"),

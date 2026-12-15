@@ -5,8 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/ecr"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ecr"
+	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
 	"github.com/containers/image/v5/transports/alltransports"
 	"github.com/estahn/k8s-image-swapper/pkg/registry"
 	"github.com/stretchr/testify/assert"
@@ -50,16 +51,16 @@ func TestImageCopier_withDeadline(t *testing.T) {
 func TestImageCopier_tasksTimeout(t *testing.T) {
 	ecrClient := new(mockECRClient)
 	ecrClient.On(
-		"CreateRepositoryWithContext",
+		"CreateRepository",
 		mock.AnythingOfType("*context.timerCtx"),
 		&ecr.CreateRepositoryInput{
-			ImageScanningConfiguration: &ecr.ImageScanningConfiguration{
-				ScanOnPush: aws.Bool(true),
+			ImageScanningConfiguration: &ecrtypes.ImageScanningConfiguration{
+				ScanOnPush: true,
 			},
-			ImageTagMutability: aws.String("MUTABLE"),
+			ImageTagMutability: ecrtypes.ImageTagMutabilityMutable,
 			RepositoryName:     aws.String("docker.io/library/init-container"),
 			RegistryId:         aws.String("123456789"),
-			Tags: []*ecr.Tag{
+			Tags: []ecrtypes.Tag{
 				{
 					Key:   aws.String("CreatedBy"),
 					Value: aws.String("k8s-image-swapper"),
