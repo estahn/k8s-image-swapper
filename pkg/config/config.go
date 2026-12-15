@@ -23,6 +23,7 @@ package config
 
 import (
 	"fmt"
+	"math/rand"
 	"strings"
 	"time"
 
@@ -32,6 +33,13 @@ import (
 )
 
 const DefaultImageCopyDeadline = 8 * time.Second
+
+const (
+	// DefaultCacheTTL is how long the existence of an image in the target registry is remembered.
+	DefaultCacheTTL = 24 * time.Hour
+	// DefaultCacheJitter is the maximum random duration added to DefaultCacheTTL.
+	DefaultCacheJitter = 3 * time.Hour
+)
 
 type Config struct {
 	LogLevel  string `yaml:"logLevel" validate:"oneof=trace debug info warn error fatal"`
@@ -44,11 +52,38 @@ type Config struct {
 	ImageCopyPolicy   string        `yaml:"imageCopyPolicy" validate:"oneof=delayed immediate force none"`
 	ImageCopyDeadline time.Duration `yaml:"imageCopyDeadline"`
 
+	Cache Cache `yaml:"cache"`
+
 	Source Source   `yaml:"source"`
 	Target Registry `yaml:"target"`
 
 	TLSCertFile string
 	TLSKeyFile  string
+}
+
+// Cache configures how long k8s-image-swapper remembers that an image exists in the target registry.
+type Cache struct {
+	// TTL is how long a positive lookup is cached. Zero or a negative value disables the cache.
+	TTL time.Duration `yaml:"ttl"`
+	// Jitter is the maximum random duration added to TTL, so entries don't all expire at once.
+	Jitter time.Duration `yaml:"jitter"`
+}
+
+// Enabled reports whether image existence lookups should be cached.
+func (c Cache) Enabled() bool {
+	return c.TTL > 0
+}
+
+// EntryTTL returns the lifetime of a new cache entry: TTL plus a random duration in [0, Jitter).
+// It returns 0 when the cache is disabled.
+func (c Cache) EntryTTL() time.Duration {
+	if !c.Enabled() {
+		return 0
+	}
+	if c.Jitter <= 0 {
+		return c.TTL
+	}
+	return c.TTL + time.Duration(rand.Int63n(int64(c.Jitter)))
 }
 
 type JMESPathFilter struct {
@@ -170,4 +205,6 @@ func SetViperDefaults(v *viper.Viper) {
 	v.SetDefault("Target.AWS.ECROptions.ImageScanningConfiguration.ImageScanOnPush", true)
 	v.SetDefault("Target.AWS.ECROptions.ImageTagMutability", "MUTABLE")
 	v.SetDefault("Target.AWS.ECROptions.EncryptionConfiguration.EncryptionType", "AES256")
+	v.SetDefault("Cache.TTL", DefaultCacheTTL)
+	v.SetDefault("Cache.Jitter", DefaultCacheJitter)
 }

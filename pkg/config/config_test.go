@@ -3,11 +3,29 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/viper"
 
 	"github.com/stretchr/testify/assert"
 )
+
+var defaultCache = Cache{TTL: DefaultCacheTTL, Jitter: DefaultCacheJitter}
+
+var defaultTarget = Registry{
+	Type: "aws",
+	AWS: AWS{
+		ECROptions: ECROptions{
+			ImageTagMutability: "MUTABLE",
+			ImageScanningConfiguration: ImageScanningConfiguration{
+				ImageScanOnPush: true,
+			},
+			EncryptionConfiguration: EncryptionConfiguration{
+				EncryptionType: "AES256",
+			},
+		},
+	},
+}
 
 // TestConfigParses validates if yaml annotation do not overlap
 func TestConfigParses(t *testing.T) {
@@ -21,6 +39,7 @@ func TestConfigParses(t *testing.T) {
 			name: "should render empty config with defaults",
 			cfg:  "",
 			expCfg: Config{
+				Cache: defaultCache,
 				Target: Registry{
 					Type: "aws",
 					AWS: AWS{
@@ -46,6 +65,7 @@ source:
     - jmespath: "obj.metadata.namespace != 'playground'"
 `,
 			expCfg: Config{
+				Cache: defaultCache,
 				Target: Registry{
 					Type: "aws",
 					AWS: AWS{
@@ -85,6 +105,7 @@ target:
           value: B
 `,
 			expCfg: Config{
+				Cache: defaultCache,
 				Target: Registry{
 					Type: "aws",
 					AWS: AWS{
@@ -129,6 +150,7 @@ source:
         region: "us-east-1"
 `,
 			expCfg: Config{
+				Cache: defaultCache,
 				Target: Registry{
 					Type: "aws",
 					AWS: AWS{
@@ -162,6 +184,29 @@ source:
 			},
 		},
 		{
+			name: "should render custom cache settings",
+			cfg: `
+cache:
+  ttl: 1h
+  jitter: 10m
+`,
+			expCfg: Config{
+				Cache:  Cache{TTL: time.Hour, Jitter: 10 * time.Minute},
+				Target: defaultTarget,
+			},
+		},
+		{
+			name: "should allow disabling the cache",
+			cfg: `
+cache:
+  ttl: 0s
+`,
+			expCfg: Config{
+				Cache:  Cache{TTL: 0, Jitter: DefaultCacheJitter},
+				Target: defaultTarget,
+			},
+		},
+		{
 			name: "should use previous defaults",
 			cfg: `
 target:
@@ -178,6 +223,7 @@ target:
           value: B
 `,
 			expCfg: Config{
+				Cache: defaultCache,
 				Target: Registry{
 					Type: "aws",
 					AWS: AWS{
@@ -230,6 +276,35 @@ target:
 			}
 		})
 	}
+}
+
+func TestCacheEntryTTL(t *testing.T) {
+	t.Run("disabled when TTL is zero", func(t *testing.T) {
+		c := Cache{TTL: 0, Jitter: time.Hour}
+		assert.False(t, c.Enabled())
+		assert.Equal(t, time.Duration(0), c.EntryTTL())
+	})
+
+	t.Run("disabled when TTL is negative", func(t *testing.T) {
+		c := Cache{TTL: -time.Minute}
+		assert.False(t, c.Enabled())
+		assert.Equal(t, time.Duration(0), c.EntryTTL())
+	})
+
+	t.Run("no jitter", func(t *testing.T) {
+		c := Cache{TTL: time.Hour}
+		assert.True(t, c.Enabled())
+		assert.Equal(t, time.Hour, c.EntryTTL())
+	})
+
+	t.Run("jitter stays within bounds", func(t *testing.T) {
+		c := Cache{TTL: time.Hour, Jitter: 10 * time.Minute}
+		for i := 0; i < 1000; i++ {
+			ttl := c.EntryTTL()
+			assert.GreaterOrEqual(t, ttl, time.Hour)
+			assert.Less(t, ttl, time.Hour+10*time.Minute)
+		}
+	})
 }
 
 func TestEcrDomain(t *testing.T) {
