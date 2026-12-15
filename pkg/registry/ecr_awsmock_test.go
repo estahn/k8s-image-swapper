@@ -104,7 +104,7 @@ func newAWSMockECRClient(t *testing.T, cfg config.AWS) *ECRClient {
 	if cfg.ECROptions.ImageTagMutability == "" {
 		cfg.ECROptions.ImageTagMutability = "MUTABLE"
 	}
-	client, err := NewECRClient(cfg)
+	client, err := NewECRClient(cfg, config.Cache{TTL: config.DefaultCacheTTL, Jitter: config.DefaultCacheJitter})
 	require.NoError(t, err)
 	t.Cleanup(client.scheduler.Stop)
 	return client

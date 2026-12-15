@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"math/rand"
 	"os/exec"
 	"sync"
 	"time"
@@ -44,9 +43,10 @@ type ECRClient struct {
 	scheduler     *gocron.Scheduler
 	targetAccount string
 	options       config.ECROptions
+	cacheConfig   config.Cache
 }
 
-func NewECRClient(clientConfig config.AWS) (*ECRClient, error) {
+func NewECRClient(clientConfig config.AWS, cacheConfig config.Cache) (*ECRClient, error) {
 	ecrDomain := clientConfig.EcrDomain()
 
 	ctx := context.Background()
@@ -86,6 +86,7 @@ func NewECRClient(clientConfig config.AWS) (*ECRClient, error) {
 		scheduler:     scheduler,
 		targetAccount: clientConfig.AccountID,
 		options:       clientConfig.ECROptions,
+		cacheConfig:   cacheConfig,
 	}
 
 	if err := client.scheduleTokenRenewal(); err != nil {
@@ -238,9 +239,11 @@ func (e *ECRClient) PutImage() error {
 
 func (e *ECRClient) ImageExists(ctx context.Context, imageRef ctypes.ImageReference) bool {
 	ref := imageRef.DockerReference().String()
-	if _, found := e.cache.Get(ref); found {
-		log.Ctx(ctx).Trace().Str("ref", ref).Msg("found in cache")
-		return true
+	if e.cacheConfig.Enabled() {
+		if _, found := e.cache.Get(ref); found {
+			log.Ctx(ctx).Trace().Str("ref", ref).Msg("found in cache")
+			return true
+		}
 	}
 
 	app := "skopeo"
@@ -259,7 +262,9 @@ func (e *ECRClient) ImageExists(ctx context.Context, imageRef ctypes.ImageRefere
 
 	log.Ctx(ctx).Trace().Str("ref", ref).Msg("found in target repository")
 
-	e.cache.SetWithTTL(ref, "", 1, 24*time.Hour+time.Duration(rand.Intn(180))*time.Minute)
+	if e.cacheConfig.Enabled() {
+		e.cache.SetWithTTL(ref, "", 1, e.cacheConfig.EntryTTL())
+	}
 
 	return true
 }
