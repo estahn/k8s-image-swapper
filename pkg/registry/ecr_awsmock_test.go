@@ -241,9 +241,10 @@ func TestAWSMockCreateRepositoryCached(t *testing.T) {
 	require.NoError(t, client.CreateRepository(ctx, "docker.io/library/alpine"))
 	client.cache.Wait()
 
-	// Delete the repository behind the client's back. Today a cached name is
-	// not re-created until the 24h cache entry expires (issue 843); this
-	// pins the current behaviour so a fix for that issue shows up here.
+	// Delete the repository behind the client's back. Today a cached
+	// repository name is not re-created until its 24h cache entry expires;
+	// this pins that behaviour so a change to the repository cache shows up
+	// here. (Issue 843 is about the separate image-existence cache.)
 	_, err := rawECRClient(t).DeleteRepository(ctx, &ecr.DeleteRepositoryInput{RepositoryName: aws.String("docker.io/library/alpine"), Force: true})
 	require.NoError(t, err)
 
