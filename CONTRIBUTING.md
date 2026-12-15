@@ -51,6 +51,26 @@ make fmt lint test
 
 Which runs all the linters and tests.
 
+### Tests against emulated AWS
+
+The ECR client also has tests that run against [moto](https://github.com/getmoto/moto),
+which emulates the ECR and STS APIs locally, so no AWS account or credentials are
+needed. The image copy test also needs [skopeo](https://github.com/containers/skopeo)
+and is skipped without it. With Docker running:
+
+```sh
+make awsmock-up test-awsmock awsmock-down
+```
+
+If you already run moto elsewhere, point the tests at it:
+
+```sh
+AWS_ENDPOINT_URL=http://127.0.0.1:5000 go test -tags awsmock -run AWSMock ./pkg/registry/...
+```
+
+The tests refuse to run against a real `amazonaws.com` endpoint and ignore your
+local AWS profile and credentials.
+
 ## Create a commit
 
 Commit messages should be well formatted, and to make that "standardized", we
