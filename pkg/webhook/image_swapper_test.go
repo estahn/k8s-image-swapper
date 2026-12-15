@@ -17,6 +17,7 @@ import (
 	"github.com/slok/kubewebhook/v2/pkg/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -289,7 +290,7 @@ func TestImageSwapper_Mutate(t *testing.T) {
 		{"op":"replace","path":"/spec/containers/3/image","value":"123456789.dkr.ecr.ap-southeast-2.amazonaws.com/us-central1-docker.pkg.dev/gcp-project-123/main/k8s.gcr.io/ingress-nginx/controller@sha256:9bba603b99bf25f6d117cf1235b6598c16033ad027b143c90fa5b3cc583c5713"}
 	]`
 
-	assert.JSONEq(t, expected, string(resp.(*model.MutatingAdmissionResponse).JSONPatchPatch))
+	assertPatchOpsMatch(t, expected, resp.(*model.MutatingAdmissionResponse).JSONPatchPatch)
 	assert.Nil(t, resp.(*model.MutatingAdmissionResponse).Warnings)
 	assert.NoError(t, err, "Webhook executed without errors")
 
@@ -418,7 +419,20 @@ func TestImageSwapper_GAR_Mutate(t *testing.T) {
 		{"op":"replace","path":"/spec/containers/2/image","value":"us-central1-docker.pkg.dev/gcp-project-123/main/123456789.dkr.ecr.ap-southeast-2.amazonaws.com/k8s.gcr.io/ingress-nginx/controller@sha256:9bba603b99bf25f6d117cf1235b6598c16033ad027b143c90fa5b3cc583c5713"}
 	]`
 
-	assert.JSONEq(t, expected, string(resp.(*model.MutatingAdmissionResponse).JSONPatchPatch))
+	assertPatchOpsMatch(t, expected, resp.(*model.MutatingAdmissionResponse).JSONPatchPatch)
 	assert.Nil(t, resp.(*model.MutatingAdmissionResponse).Warnings)
 	assert.NoError(t, err, "Webhook executed without errors")
+}
+
+// assertPatchOpsMatch compares two JSON patches ignoring operation order.
+// kubewebhook >= v2.7 generates patches via gomodules.xyz/jsonpatch, whose op
+// order is not stable; the ops asserted here touch disjoint paths, so order
+// does not change the result.
+func assertPatchOpsMatch(t *testing.T, expected string, actual []byte) {
+	t.Helper()
+
+	var expectedOps, actualOps []map[string]interface{}
+	require.NoError(t, json.Unmarshal([]byte(expected), &expectedOps))
+	require.NoError(t, json.Unmarshal(actual, &actualOps))
+	assert.ElementsMatch(t, expectedOps, actualOps)
 }
