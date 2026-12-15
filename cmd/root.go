@@ -66,7 +66,7 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 		// Create registry clients for source registries
 		sourceRegistryClients := []registry.Client{}
 		for _, reg := range cfg.Source.Registries {
-			sourceRegistryClient, err := registry.NewClient(reg)
+			sourceRegistryClient, err := registry.NewClient(reg, cfg.Cache)
 			if err != nil {
 				log.Err(err).Msgf("error connecting to source registry at %s", reg.Domain())
 				os.Exit(1)
@@ -75,7 +75,7 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 		}
 
 		// Create a registry client for private target registry
-		targetRegistryClient, err := registry.NewClient(cfg.Target)
+		targetRegistryClient, err := registry.NewClient(cfg.Target, cfg.Cache)
 		if err != nil {
 			log.Err(err).Msgf("error connecting to target registry at %s", cfg.Target.Domain())
 			os.Exit(1)

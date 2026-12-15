@@ -3,20 +3,21 @@ package registry
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
-	"math/rand"
-	"net/http"
 	"os/exec"
+	"sync"
 	"time"
 
 	"github.com/containers/image/v5/docker/reference"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/awserr"
-	"github.com/aws/aws-sdk-go/aws/credentials/stscreds"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/ecr"
-	"github.com/aws/aws-sdk-go/service/ecr/ecriface"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
+	"github.com/aws/aws-sdk-go-v2/service/ecr"
+	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 	ctypes "github.com/containers/image/v5/types"
 	"github.com/dgraph-io/ristretto"
 	"github.com/estahn/k8s-image-swapper/pkg/config"
@@ -24,46 +25,47 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// ECRAPI is the subset of the ECR API used by ECRClient. It allows the
+// client to be replaced with a mock in tests.
+type ECRAPI interface {
+	CreateRepository(ctx context.Context, params *ecr.CreateRepositoryInput, optFns ...func(*ecr.Options)) (*ecr.CreateRepositoryOutput, error)
+	SetRepositoryPolicy(ctx context.Context, params *ecr.SetRepositoryPolicyInput, optFns ...func(*ecr.Options)) (*ecr.SetRepositoryPolicyOutput, error)
+	PutLifecyclePolicy(ctx context.Context, params *ecr.PutLifecyclePolicyInput, optFns ...func(*ecr.Options)) (*ecr.PutLifecyclePolicyOutput, error)
+	GetAuthorizationToken(ctx context.Context, params *ecr.GetAuthorizationTokenInput, optFns ...func(*ecr.Options)) (*ecr.GetAuthorizationTokenOutput, error)
+}
+
 type ECRClient struct {
-	client        ecriface.ECRAPI
+	client        ECRAPI
 	ecrDomain     string
+	authTokenMu   sync.RWMutex
 	authToken     []byte
 	cache         *ristretto.Cache
 	scheduler     *gocron.Scheduler
 	targetAccount string
 	options       config.ECROptions
+	cacheConfig   config.Cache
 }
 
-func NewECRClient(clientConfig config.AWS) (*ECRClient, error) {
+func NewECRClient(clientConfig config.AWS, cacheConfig config.Cache) (*ECRClient, error) {
 	ecrDomain := clientConfig.EcrDomain()
 
-	var sess *session.Session
-	var cfg *aws.Config
-	if clientConfig.Role != "" {
-		log.Info().Str("assumedRole", clientConfig.Role).Msg("assuming specified role")
-		stsSession, _ := session.NewSession(cfg)
-		creds := stscreds.NewCredentials(stsSession, clientConfig.Role)
-		cfg = aws.NewConfig().
-			WithRegion(clientConfig.Region).
-			WithCredentialsChainVerboseErrors(true).
-			WithHTTPClient(&http.Client{
-				Timeout: 3 * time.Second,
-			}).
-			WithCredentials(creds)
-	} else {
-		cfg = aws.NewConfig().
-			WithRegion(clientConfig.Region).
-			WithCredentialsChainVerboseErrors(true).
-			WithHTTPClient(&http.Client{
-				Timeout: 3 * time.Second,
-			})
+	ctx := context.Background()
+
+	cfg, err := awsconfig.LoadDefaultConfig(ctx,
+		awsconfig.WithRegion(clientConfig.Region),
+		awsconfig.WithHTTPClient(awshttp.NewBuildableClient().WithTimeout(3*time.Second)),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("loading AWS config: %w", err)
 	}
 
-	sess = session.Must(session.NewSessionWithOptions(session.Options{
-		SharedConfigState: session.SharedConfigEnable,
-		Config:            *cfg,
-	}))
-	ecrClient := ecr.New(sess, cfg)
+	if clientConfig.Role != "" {
+		log.Info().Str("assumedRole", clientConfig.Role).Msg("assuming specified role")
+		stsClient := sts.NewFromConfig(cfg)
+		cfg.Credentials = aws.NewCredentialsCache(stscreds.NewAssumeRoleProvider(stsClient, clientConfig.Role))
+	}
+
+	ecrClient := ecr.NewFromConfig(cfg)
 
 	cache, err := ristretto.NewCache(&ristretto.Config{
 		NumCounters: 1e7,     // number of keys to track frequency of (10M).
@@ -84,6 +86,7 @@ func NewECRClient(clientConfig config.AWS) (*ECRClient, error) {
 		scheduler:     scheduler,
 		targetAccount: clientConfig.AccountID,
 		options:       clientConfig.ECROptions,
+		cacheConfig:   cacheConfig,
 	}
 
 	if err := client.scheduleTokenRenewal(); err != nil {
@@ -94,6 +97,8 @@ func NewECRClient(clientConfig config.AWS) (*ECRClient, error) {
 }
 
 func (e *ECRClient) Credentials() string {
+	e.authTokenMu.RLock()
+	defer e.authTokenMu.RUnlock()
 	return string(e.authToken)
 }
 
@@ -104,43 +109,36 @@ func (e *ECRClient) CreateRepository(ctx context.Context, name string) error {
 
 	log.Ctx(ctx).Debug().Str("repository", name).Msg("create repository")
 
-	encryptionConfiguration := &ecr.EncryptionConfiguration{
-		EncryptionType: aws.String(e.options.EncryptionConfiguration.EncryptionType),
+	encryptionConfiguration := &ecrtypes.EncryptionConfiguration{
+		EncryptionType: ecrtypes.EncryptionType(e.options.EncryptionConfiguration.EncryptionType),
 	}
 
 	if e.options.EncryptionConfiguration.EncryptionType == "KMS" {
 		encryptionConfiguration.KmsKey = aws.String(e.options.EncryptionConfiguration.KmsKey)
 	}
 
-	_, err := e.client.CreateRepositoryWithContext(ctx, &ecr.CreateRepositoryInput{
+	_, err := e.client.CreateRepository(ctx, &ecr.CreateRepositoryInput{
 		RepositoryName:          aws.String(name),
 		EncryptionConfiguration: encryptionConfiguration,
-		ImageScanningConfiguration: &ecr.ImageScanningConfiguration{
-			ScanOnPush: aws.Bool(e.options.ImageScanningConfiguration.ImageScanOnPush),
+		ImageScanningConfiguration: &ecrtypes.ImageScanningConfiguration{
+			ScanOnPush: e.options.ImageScanningConfiguration.ImageScanOnPush,
 		},
-		ImageTagMutability: aws.String(e.options.ImageTagMutability),
+		ImageTagMutability: ecrtypes.ImageTagMutability(e.options.ImageTagMutability),
 		RegistryId:         &e.targetAccount,
 		Tags:               e.buildEcrTags(),
 	})
 
 	if err != nil {
-		if aerr, ok := err.(awserr.Error); ok {
-			switch aerr.Code() {
-			case ecr.ErrCodeRepositoryAlreadyExistsException:
-				// We ignore this case as it is valid.
-			default:
-				return err
-			}
-		} else {
-			// Print the error, cast err to awserr.Error to get the Code and
-			// Message from an error.
+		// An already existing repository is a valid case, every other error is not.
+		var alreadyExists *ecrtypes.RepositoryAlreadyExistsException
+		if !errors.As(err, &alreadyExists) {
 			return err
 		}
 	}
 
 	if len(e.options.AccessPolicy) > 0 {
 		log.Ctx(ctx).Debug().Str("repo", name).Str("accessPolicy", e.options.AccessPolicy).Msg("setting access policy on repo")
-		_, err := e.client.SetRepositoryPolicyWithContext(ctx, &ecr.SetRepositoryPolicyInput{
+		_, err := e.client.SetRepositoryPolicy(ctx, &ecr.SetRepositoryPolicyInput{
 			PolicyText:     &e.options.AccessPolicy,
 			RegistryId:     &e.targetAccount,
 			RepositoryName: aws.String(name),
@@ -154,7 +152,7 @@ func (e *ECRClient) CreateRepository(ctx context.Context, name string) error {
 
 	if len(e.options.LifecyclePolicy) > 0 {
 		log.Ctx(ctx).Debug().Str("repo", name).Str("lifecyclePolicy", e.options.LifecyclePolicy).Msg("setting lifecycle policy on repo")
-		_, err := e.client.PutLifecyclePolicyWithContext(ctx, &ecr.PutLifecyclePolicyInput{
+		_, err := e.client.PutLifecyclePolicy(ctx, &ecr.PutLifecyclePolicyInput{
 			LifecyclePolicyText: &e.options.LifecyclePolicy,
 			RegistryId:          &e.targetAccount,
 			RepositoryName:      aws.String(name),
@@ -171,12 +169,11 @@ func (e *ECRClient) CreateRepository(ctx context.Context, name string) error {
 	return nil
 }
 
-func (e *ECRClient) buildEcrTags() []*ecr.Tag {
-	ecrTags := []*ecr.Tag{}
+func (e *ECRClient) buildEcrTags() []ecrtypes.Tag {
+	ecrTags := []ecrtypes.Tag{}
 
 	for _, t := range e.options.Tags {
-		tag := ecr.Tag{Key: aws.String(t.Key), Value: aws.String(t.Value)}
-		ecrTags = append(ecrTags, &tag)
+		ecrTags = append(ecrTags, ecrtypes.Tag{Key: aws.String(t.Key), Value: aws.String(t.Value)})
 	}
 
 	return ecrTags
@@ -242,9 +239,11 @@ func (e *ECRClient) PutImage() error {
 
 func (e *ECRClient) ImageExists(ctx context.Context, imageRef ctypes.ImageReference) bool {
 	ref := imageRef.DockerReference().String()
-	if _, found := e.cache.Get(ref); found {
-		log.Ctx(ctx).Trace().Str("ref", ref).Msg("found in cache")
-		return true
+	if e.cacheConfig.Enabled() {
+		if _, found := e.cache.Get(ref); found {
+			log.Ctx(ctx).Trace().Str("ref", ref).Msg("found in cache")
+			return true
+		}
 	}
 
 	app := "skopeo"
@@ -263,7 +262,9 @@ func (e *ECRClient) ImageExists(ctx context.Context, imageRef ctypes.ImageRefere
 
 	log.Ctx(ctx).Trace().Str("ref", ref).Msg("found in target repository")
 
-	e.cache.SetWithTTL(ref, "", 1, 24*time.Hour+time.Duration(rand.Intn(180))*time.Minute)
+	if e.cacheConfig.Enabled() {
+		e.cache.SetWithTTL(ref, "", 1, e.cacheConfig.EntryTTL())
+	}
 
 	return true
 }
@@ -280,12 +281,15 @@ func (e *ECRClient) IsOrigin(imageRef ctypes.ImageReference) bool {
 
 // requestAuthToken requests and returns an authentication token from ECR with its expiration date
 func (e *ECRClient) requestAuthToken() ([]byte, time.Time, error) {
-	getAuthTokenOutput, err := e.client.GetAuthorizationToken(&ecr.GetAuthorizationTokenInput{
-		RegistryIds: []*string{&e.targetAccount},
-	})
-
+	// The token grants access to every ECR registry the IAM principal can
+	// reach, so there is no need to pass the (deprecated) RegistryIds field.
+	getAuthTokenOutput, err := e.client.GetAuthorizationToken(context.Background(), &ecr.GetAuthorizationTokenInput{})
 	if err != nil {
 		return []byte(""), time.Time{}, err
+	}
+
+	if len(getAuthTokenOutput.AuthorizationData) == 0 {
+		return []byte(""), time.Time{}, errors.New("ECR returned no authorization data")
 	}
 
 	authToken, err := base64.StdEncoding.DecodeString(*getAuthTokenOutput.AuthorizationData[0].AuthorizationToken)
@@ -296,6 +300,9 @@ func (e *ECRClient) requestAuthToken() ([]byte, time.Time, error) {
 	return authToken, *getAuthTokenOutput.AuthorizationData[0].ExpiresAt, nil
 }
 
+// minTokenRenewalDelay is the shortest time between two auth token renewals.
+const minTokenRenewalDelay = time.Minute
+
 // scheduleTokenRenewal sets a scheduler to execute token renewal before the token expires
 func (e *ECRClient) scheduleTokenRenewal() error {
 	token, expiryAt, err := e.requestAuthToken()
@@ -304,7 +311,15 @@ func (e *ECRClient) scheduleTokenRenewal() error {
 	}
 
 	renewalAt := expiryAt.Add(-2 * time.Minute)
+	// Never renew sooner than a minute from now, so a token that is already
+	// (or nearly) expired, or a skewed clock, can't cause a tight renewal loop.
+	if earliest := time.Now().Add(minTokenRenewalDelay); renewalAt.Before(earliest) {
+		renewalAt = earliest
+	}
+
+	e.authTokenMu.Lock()
 	e.authToken = token
+	e.authTokenMu.Unlock()
 
 	log.Debug().Time("expiryAt", expiryAt).Time("renewalAt", renewalAt).Msg("auth token set, schedule next token renewal")
 
@@ -324,7 +339,7 @@ func NewDummyECRClient(region string, targetAccount string, role string, options
 	}
 }
 
-func NewMockECRClient(ecrClient ecriface.ECRAPI, region string, ecrDomain string, targetAccount, role string) (*ECRClient, error) {
+func NewMockECRClient(ecrClient ECRAPI, region string, ecrDomain string, targetAccount, role string) (*ECRClient, error) {
 	client := &ECRClient{
 		client:        ecrClient,
 		ecrDomain:     ecrDomain,
