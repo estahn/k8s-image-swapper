@@ -36,6 +36,7 @@ import (
 	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/registry"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/secrets"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/selfheal"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/types"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/utils"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/webhook"
@@ -67,7 +68,11 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 		//metricsRec := metrics.NewPrometheus(promReg)
 		log.Trace().Interface("config", cfg).Msg("config")
 
-		imageBackend, err := backend.New(cfg.ImageBackend, backend.Options{Architectures: cfg.ImageCopyArchitectures})
+		imageBackend, err := backend.New(cfg.ImageBackend, backend.Options{
+			Architectures: cfg.ImageCopyArchitectures,
+			PolicyFile:    cfg.ImageVerification.PolicyFile,
+			RegistriesDir: cfg.ImageVerification.RegistriesDir,
+		})
 		if err != nil {
 			log.Err(err).Msg("invalid imageBackend setting")
 			os.Exit(1)
@@ -76,7 +81,9 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 			log.Warn().Msg("dry-run is on: images are neither copied nor swapped, set dryRun: false to apply the changes")
 		}
 
-		log.Info().Str("imageBackend", cfg.ImageBackend).Strs("imageCopyArchitectures", cfg.ImageCopyArchitectures).Msg("image backend selected")
+		log.Info().Str("imageBackend", cfg.ImageBackend).Strs("imageCopyArchitectures", cfg.ImageCopyArchitectures).
+			Str("policyFile", cfg.ImageVerification.PolicyFile).Str("registriesDir", cfg.ImageVerification.RegistriesDir).
+			Msg("image backend selected")
 
 		// Create registry clients for source registries
 		sourceRegistryClients := []registry.Client{}
@@ -111,12 +118,13 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 			imageCopyDeadline = cfg.ImageCopyDeadline
 		}
 
-		imagePullSecretProvider := setupImagePullSecretsProvider()
+		kubeClient := setupKubernetesClient()
+		imagePullSecretProvider := setupImagePullSecretsProvider(kubeClient)
 
 		// Inform secret provider about managed private source registries
 		imagePullSecretProvider.SetAuthenticatedRegistries(sourceRegistryClients)
 
-		wh, err := webhook.NewImageSwapperWebhookWithOpts(
+		swapper := webhook.NewImageSwapperFromOpts(
 			targetRegistryClient,
 			webhook.Filters(cfg.Source.Filters),
 			webhook.ImagePullSecretsProvider(imagePullSecretProvider),
@@ -130,9 +138,14 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 			webhook.ImageCopySignatures(cfg.ImageCopySignatures),
 			webhook.DryRun(cfg.DryRun),
 		)
+		wh, err := webhook.NewWebhook(swapper)
 		if err != nil {
 			log.Err(err).Msg("error creating webhook")
 			os.Exit(1)
+		}
+
+		if cfg.SelfHealing.Enabled {
+			startSelfHealing(kubeClient, swapper, cfg.SelfHealing.Cooldown)
 		}
 
 		// Get the handler for our webhook.
@@ -316,19 +329,44 @@ func initLogger() {
 	}
 }
 
-// setupImagePullSecretsProvider configures the provider handling secrets
-func setupImagePullSecretsProvider() secrets.ImagePullSecretsProvider {
+// setupKubernetesClient returns a client for the cluster k8s-image-swapper
+// runs in, or nil when it doesn't run in a cluster.
+func setupKubernetesClient() kubernetes.Interface {
 	config, err := rest.InClusterConfig()
 	if err != nil {
 		log.Warn().Err(err).Msg("failed to configure Kubernetes client, will continue without reading secrets")
-		return secrets.NewDummyImagePullSecretsProvider()
+		return nil
 	}
 
 	clientset, err := kubernetes.NewForConfig(config)
 	if err != nil {
 		log.Warn().Err(err).Msg("failed to configure Kubernetes client, will continue without reading secrets")
+		return nil
+	}
+
+	return clientset
+}
+
+// setupImagePullSecretsProvider configures the provider handling secrets
+func setupImagePullSecretsProvider(client kubernetes.Interface) secrets.ImagePullSecretsProvider {
+	if client == nil {
 		return secrets.NewDummyImagePullSecretsProvider()
 	}
 
-	return secrets.NewKubernetesImagePullSecretsProvider(clientset)
+	return secrets.NewKubernetesImagePullSecretsProvider(client)
+}
+
+// startSelfHealing watches pods in the background and copies images again
+// when pods fail to pull them from the target registry.
+func startSelfHealing(client kubernetes.Interface, healer selfheal.Healer, cooldown time.Duration) {
+	if client == nil {
+		log.Warn().Msg("selfHealing is enabled but there is no Kubernetes client, self-healing is off")
+		return
+	}
+
+	go func() {
+		if err := selfheal.NewWatcher(client, healer, cooldown).Run(context.Background()); err != nil {
+			log.Err(err).Msg("self-healing stopped")
+		}
+	}()
 }

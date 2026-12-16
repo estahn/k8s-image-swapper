@@ -81,7 +81,13 @@ type Config struct {
 	// tags), so policy engines such as Kyverno can verify the copy.
 	ImageCopySignatures bool `yaml:"imageCopySignatures"`
 
+	// ImageVerification verifies image signatures before an image is copied.
+	ImageVerification ImageVerification `yaml:"imageVerification"`
+
 	Cache Cache `yaml:"cache"`
+
+	// SelfHealing copies images again when pods fail to pull them from the target registry.
+	SelfHealing SelfHealing `yaml:"selfHealing"`
 
 	// ImageBackend selects how images are inspected and copied: "skopeo" runs
 	// the skopeo binary, "native" uses the go.podman.io/image library in-process.
@@ -94,12 +100,35 @@ type Config struct {
 	TLSKeyFile  string
 }
 
+// ImageVerification configures signature verification of source images.
+// An image that fails verification is not copied to the target registry.
+type ImageVerification struct {
+	// PolicyFile is the path of a containers-policy.json(5) file that decides
+	// which source images may be copied, e.g. only images signed with a given
+	// cosign key. Empty accepts every image.
+	PolicyFile string `yaml:"policyFile"`
+	// RegistriesDir is the path of a containers-registries.d(5) directory
+	// that says where signatures are stored, e.g. that a registry keeps cosign
+	// signatures as sigstore attachments. Empty uses /etc/containers/registries.d.
+	RegistriesDir string `yaml:"registriesDir"`
+}
+
 // Cache configures how long k8s-image-swapper remembers that an image exists in the target registry.
 type Cache struct {
 	// TTL is how long a positive lookup is cached. Zero or a negative value disables the cache.
 	TTL time.Duration `yaml:"ttl"`
 	// Jitter is the maximum random duration added to TTL, so entries don't all expire at once.
 	Jitter time.Duration `yaml:"jitter"`
+}
+
+// SelfHealing configures the pod watcher that copies an image to the target
+// registry again when a pod fails to pull it from there.
+type SelfHealing struct {
+	// Enabled turns the pod watcher on. It needs permission to list and watch pods.
+	Enabled bool `yaml:"enabled"`
+	// Cooldown is the minimum time between two copies of the same image.
+	// Zero uses the default of 5 minutes.
+	Cooldown time.Duration `yaml:"cooldown"`
 }
 
 // Enabled reports whether image existence lookups should be cached.

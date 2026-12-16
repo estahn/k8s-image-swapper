@@ -5,10 +5,12 @@ package backend
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 
 	"github.com/opencontainers/go-digest"
 	"go.podman.io/image/v5/docker/reference"
+	"go.podman.io/image/v5/signature"
 	ctypes "go.podman.io/image/v5/types"
 )
 
@@ -55,16 +57,44 @@ type Options struct {
 	// Architectures limits which Linux images of a multi-architecture image
 	// are copied. Empty copies all of them. Only the native backend supports it.
 	Architectures []string
+	// PolicyFile is the path of a containers-policy.json(5) file. Source
+	// images it rejects, e.g. because they are not signed, are not copied.
+	// Empty accepts every image.
+	PolicyFile string
+	// RegistriesDir is the path of a containers-registries.d(5) directory that
+	// says where the signatures of an image are stored. Empty uses the
+	// library default, /etc/containers/registries.d.
+	RegistriesDir string
 }
 
 // New returns the backend with the given name.
 func New(name string, opts Options) (Backend, error) {
+	var policy *signature.Policy
+	if opts.PolicyFile != "" {
+		// Read the policy at startup, so a broken file stops the webhook
+		// instead of failing every copy.
+		var err error
+		policy, err = signature.NewPolicyFromFile(opts.PolicyFile)
+		if err != nil {
+			return nil, fmt.Errorf("reading signature policy: %w", err)
+		}
+	}
+	if opts.RegistriesDir != "" {
+		if info, err := os.Stat(opts.RegistriesDir); err != nil {
+			return nil, fmt.Errorf("reading registries.d directory: %w", err)
+		} else if !info.IsDir() {
+			return nil, fmt.Errorf("registries.d path %s is not a directory", opts.RegistriesDir)
+		}
+	}
+
 	switch name {
 	case NameSkopeo:
 		if len(opts.Architectures) > 0 {
 			return nil, fmt.Errorf("image backend %q can't limit the copied architectures, use %q", name, NameNative)
 		}
 		s := NewSkopeo()
+		s.PolicyFile = opts.PolicyFile
+		s.RegistriesDir = opts.RegistriesDir
 		if _, err := exec.LookPath(s.Binary); err != nil {
 			return nil, fmt.Errorf("image backend %q needs the skopeo binary: %w", name, err)
 		}
@@ -72,6 +102,8 @@ func New(name string, opts Options) (Backend, error) {
 	case NameNative:
 		n := NewNative()
 		n.Architectures = opts.Architectures
+		n.Policy = policy
+		n.RegistriesDir = opts.RegistriesDir
 		return n, nil
 	default:
 		return nil, fmt.Errorf("unknown image backend %q, valid backends: %s, %s", name, NameNative, NameSkopeo)

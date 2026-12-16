@@ -182,7 +182,8 @@ The option `imageBackend` (default: `native`) selects how images are inspected a
 There is no automatic fallback between the two. If the native backend causes problems, switch back to `skopeo` and
 [open an issue](https://github.com/estahn/k8s-image-swapper/issues) so it can be fixed.
 
-Both backends copy all architectures of an image unless `imageCopyArchitectures` is set (native only), and do not verify image signatures. Set `imageCopySignatures` to copy cosign signatures with the image.
+Both backends copy all architectures of an image unless `imageCopyArchitectures` is set (native only).
+They copy every image unless `imageVerification` is set. Set `imageCopySignatures` to copy cosign signatures with the image.
 
 !!! example
     ```yaml
@@ -241,7 +242,75 @@ Things to keep in mind:
 * Each signature that exists costs one more manifest pull from the source registry. Checking whether one exists uses `HEAD` requests,
   which Docker Hub doesn't count as pulls.
 * ECR repositories with immutable tags reject an updated signature tag, for example after an image was signed again.
-* k8s-image-swapper does not verify signatures itself.
+* Copying does not verify signatures. Use `imageVerification` to copy only signed images.
+
+## ImageVerification
+
+By default k8s-image-swapper copies any image a pod asks for. The option `imageVerification` (default: off) checks the
+signatures of an image before it is copied, so only images you trust end up in the target registry.
+It uses the same configuration files as skopeo, podman and CRI-O:
+
+* `policyFile`: a [containers-policy.json](https://github.com/podman-container-tools/container-libs/blob/main/image/docs/containers-policy.json.5.md)
+  file that says which images are accepted, e.g. only images signed with a given cosign key, or keyless with Fulcio.
+* `registriesDir`: a [containers-registries.d](https://github.com/podman-container-tools/container-libs/blob/main/image/docs/containers-registries.d.5.md)
+  directory that says where signatures are stored. For cosign signatures, set `use-sigstore-attachments: true`.
+  Without it, defaults to `/etc/containers/registries.d`, which the image doesn't have, so cosign signatures are not found.
+
+!!! example
+    ```yaml
+    imageVerification:
+      policyFile: /etc/k8s-image-swapper/verify/policy.json
+      registriesDir: /etc/k8s-image-swapper/verify/registries.d
+    ```
+
+    `/etc/k8s-image-swapper/verify/policy.json` copies images from `ghcr.io/my-org` only when they are signed with
+    the cosign key `cosign.pub`, rejects other `ghcr.io` images, and copies images from every other registry as before:
+    ```json
+    {
+      "default": [{"type": "insecureAcceptAnything"}],
+      "transports": {
+        "docker": {
+          "ghcr.io": [{"type": "reject"}],
+          "ghcr.io/my-org": [{
+            "type": "sigstoreSigned",
+            "keyPath": "/etc/k8s-image-swapper/verify/cosign.pub",
+            "signedIdentity": {"type": "matchRepository"}
+          }]
+        }
+      }
+    }
+    ```
+
+    `/etc/k8s-image-swapper/verify/registries.d/default.yaml` reads cosign signatures on every registry:
+    ```yaml
+    default-docker:
+      use-sigstore-attachments: true
+    ```
+
+Mount the files into the pod, for example from a ConfigMap. k8s-image-swapper reads them at startup and doesn't start
+if the policy can't be read or parsed, so restart it after changing them.
+
+What happens to an image that fails verification:
+
+* It is not copied, and the error `Source image rejected` is logged with the reason.
+* With `imageSwapPolicy: exists` (the default) the pod keeps its original image and pulls it from the source registry.
+  k8s-image-swapper doesn't reject pods. To block unsigned images, use a policy engine such as
+  [Kyverno](https://kyverno.io/docs/policy-types/cluster-policy/verify-images/) or the
+  [Sigstore policy-controller](https://docs.sigstore.dev/policy-controller/overview/) as well,
+  together with `imageCopySignatures` so they find the signatures next to the copy.
+* With `imageSwapPolicy: always` the pod is swapped to an image that doesn't exist and fails with `ImagePullBackOff`.
+
+Things to keep in mind:
+
+* cosign records the repository, not the tag, in its signatures. Use `"signedIdentity": {"type": "matchRepository"}`
+  as in the example. The default, `matchRepoDigestOrExact`, rejects cosign signatures for images given by tag.
+  A signature then vouches for the repository, so a signed image can't be swapped for an unsigned one, but one signed image of the repository can stand in for another.
+* Each image of a multi-architecture image is verified on its own, with the signatures of its own digest.
+  An image signed only at the index (`cosign sign` without `--recursive`) is rejected. Sign with `cosign sign --recursive`.
+* Only tag-based cosign signatures (`sha256-<digest>.sig`) are read. Signatures stored as OCI referrers, which cosign 3 writes by default with its bundle format, are not found yet.
+* Images that were copied before are not checked again, unless a moving tag changes (see `imageRefreshInterval`).
+* Signatures are read to verify the image only and are not written to the target registry. `imageCopySignatures` copies them.
+* Both image backends support this option.
 
 ## Cache
 
@@ -272,6 +341,44 @@ The TTL bounds how long pods can fail after an image is deleted, at the cost of 
     cache:
       ttl: 0s
     ```
+
+## Self-healing
+
+`selfHealing` (default: off) repairs pods that can't pull a swapped image because it is gone from the target registry,
+for example after a cleanup policy deleted it while k8s-image-swapper still had it cached.
+
+!!! note
+    Self-healing is off by default while it is new. It is planned to become the default once it has been confirmed working in real clusters.
+    If you try it, please share how it went in [issue #843](https://github.com/estahn/k8s-image-swapper/issues/843).
+
+When it is on, k8s-image-swapper watches all pods. If a container waits with `ErrImagePull` or `ImagePullBackOff`
+on an image in the target registry, k8s-image-swapper drops the image from its cache and copies it again from the original source,
+using the pod's image pull secrets. The kubelet keeps retrying the pull, so the pod starts on its next attempt without a restart.
+If the image turns out to be in the target registry after all (for example the pull failed for another reason), nothing is copied.
+
+* `selfHealing.enabled` (default: `false`): turn the pod watcher on.
+* `selfHealing.cooldown` (default: `5m`): the minimum time between two copies of the same image, so a pull that keeps failing doesn't cause a copy loop.
+
+Images are not healed when `imageCopyPolicy` is `none` or their source registry is in `imageCopySkipRegistries`, because k8s-image-swapper doesn't copy them.
+If you run several replicas, each one reacts; the copy checks the target registry first, so the image is pushed once.
+
+!!! example
+    ```yaml
+    selfHealing:
+      enabled: true
+      cooldown: 5m
+    ```
+
+Self-healing needs permission to list and watch pods in all namespaces.
+The Helm chart adds it when `config.selfHealing.enabled` is `true`. Without the chart, give the service account a rule like this in its ClusterRole:
+
+```yaml
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "watch"]
+```
+
+Self-healing works together with `cache`: the cache can stay long, because a deleted image is now noticed when a pod fails to pull it.
 
 
 ## Source

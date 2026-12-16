@@ -146,3 +146,18 @@ func TestSkopeoCopy(t *testing.T) {
 	assert.Contains(t, err.Error(), "fake-output")
 	assert.Empty(t, tempAuthFiles(t), "the temporary auth file is removed after a failure")
 }
+
+func TestSkopeoCopyVerification(t *testing.T) {
+	src := mustRef(t, "docker.io/library/nginx:latest")
+	dest := mustRef(t, "registry.example.com/docker.io/library/nginx:latest")
+
+	bin, dir := fakeSkopeo(t, "0")
+	s := &Skopeo{Binary: bin, PolicyFile: "/etc/policy.json", RegistriesDir: "/etc/registries.d"}
+	require.NoError(t, s.Copy(context.Background(), src, Credentials{}, dest, Credentials{}))
+	assert.Equal(t, []string{
+		"--override-os", "linux", "--policy", "/etc/policy.json", "--registries.d", "/etc/registries.d",
+		"copy", "--multi-arch", "all", "--retry-times", "3", "--remove-signatures",
+		"docker://docker.io/library/nginx:latest", "docker://registry.example.com/docker.io/library/nginx:latest",
+		"--src-no-creds", "--dest-no-creds",
+	}, readArgs(t, dir))
+}

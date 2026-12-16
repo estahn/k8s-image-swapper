@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to release, e.g. v2.1.0. Leave empty for the next patch release, if anything changed."
+        description: "Version to release, e.g. v2.1.0 or v2.1.0-alpha.1. Leave empty for the next patch release, if anything changed."
         required: false
         type: string
 
@@ -40,6 +40,7 @@ jobs:
       sha: ${{ steps.plan.outputs.sha }}
       create_tag: ${{ steps.plan.outputs.create_tag }}
       notes: ${{ steps.plan.outputs.notes }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -68,6 +69,7 @@ jobs:
       TAG: ${{ needs.plan.outputs.tag }}
       SHA: ${{ needs.plan.outputs.sha }}
       NOTES: ${{ needs.plan.outputs.notes }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -111,7 +113,19 @@ jobs:
         id: args
         run: |
           args="release --clean"
-          if [ -n "${NOTES}" ]; then args="${args} --release-notes ${NOTES}"; fi
+          if [ -n "${NOTES}" ]; then
+            notes_file="${NOTES}"
+            if [ "${PRERELEASE}" = "true" ]; then
+              notes_file="${RUNNER_TEMP}/release-notes.md"
+              {
+                echo "> [!WARNING]"
+                echo "> **${TAG} is a pre-release for testing.** Its image is \`ghcr.io/${GITHUB_REPOSITORY}:${TAG#v}\`. The \`latest\` and major/minor image tags stay on the last final release."
+                echo
+                cat "${NOTES}"
+              } > "${notes_file}"
+            fi
+            args="${args} --release-notes ${notes_file}"
+          fi
           echo "args=${args}" >> "$GITHUB_OUTPUT"
 
       - name: Run GoReleaser

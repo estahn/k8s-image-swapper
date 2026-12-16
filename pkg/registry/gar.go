@@ -103,6 +103,11 @@ func (e *GARClient) PutImage() error {
 	panic("implement me")
 }
 
+// ForgetImage drops imageRef from the image existence cache.
+func (e *GARClient) ForgetImage(imageRef ctypes.ImageReference) {
+	e.cache.Del(imageRef.DockerReference().String())
+}
+
 func (e *GARClient) ImageExists(ctx context.Context, imageRef ctypes.ImageReference) bool {
 	ref := imageRef.DockerReference().String()
 	if e.cacheConfig.Enabled() {

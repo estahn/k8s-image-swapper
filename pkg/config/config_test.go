@@ -368,6 +368,25 @@ imageCopyArchitectures:
 			},
 		},
 		{
+			name: "should render image verification",
+			cfg: `
+imageVerification:
+  policyFile: /etc/k8s-image-swapper/policy.json
+  registriesDir: /etc/k8s-image-swapper/registries.d
+`,
+			expCfg: Config{
+				Cache:           defaultCache,
+				ImageBackend:    DefaultImageBackend,
+				ImageSwapPolicy: DefaultImageSwapPolicy,
+				ImageCopyPolicy: DefaultImageCopyPolicy,
+				Target:          defaultTarget,
+				ImageVerification: ImageVerification{
+					PolicyFile:    "/etc/k8s-image-swapper/policy.json",
+					RegistriesDir: "/etc/k8s-image-swapper/registries.d",
+				},
+			},
+		},
+		{
 			name: "should keep configured image swap and copy policies",
 			cfg: `imageSwapPolicy: always
 imageCopyPolicy: immediate`,
@@ -427,6 +446,21 @@ imageCopyPolicy: immediate`,
 			}
 		})
 	}
+}
+
+func TestSelfHealingParses(t *testing.T) {
+	v := viper.New()
+	v.SetConfigType("yaml")
+	SetViperDefaults(v)
+	assert.NoError(t, v.ReadConfig(strings.NewReader(`
+selfHealing:
+  enabled: true
+  cooldown: 2m
+`)))
+
+	cfg := Config{}
+	assert.NoError(t, v.Unmarshal(&cfg))
+	assert.Equal(t, SelfHealing{Enabled: true, Cooldown: 2 * time.Minute}, cfg.SelfHealing)
 }
 
 func TestCacheEntryTTL(t *testing.T) {

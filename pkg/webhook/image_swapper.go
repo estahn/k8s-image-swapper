@@ -192,6 +192,11 @@ func NewImageSwapper(registryClient registry.Client, imagePullSecretProvider sec
 
 // NewImageSwapperWithOpts returns a configured ImageSwapper instance
 func NewImageSwapperWithOpts(registryClient registry.Client, opts ...Option) kwhmutating.Mutator {
+	return NewImageSwapperFromOpts(registryClient, opts...)
+}
+
+// NewImageSwapperFromOpts returns a configured ImageSwapper.
+func NewImageSwapperFromOpts(registryClient registry.Client, opts ...Option) *ImageSwapper {
 	swapper := &ImageSwapper{
 		registryClient:            registryClient,
 		imagePullSecretProvider:   secrets.NewDummyImagePullSecretsProvider(),
@@ -216,7 +221,11 @@ func NewImageSwapperWithOpts(registryClient registry.Client, opts ...Option) kwh
 }
 
 func NewImageSwapperWebhookWithOpts(registryClient registry.Client, opts ...Option) (webhook.Webhook, error) {
-	imageSwapper := NewImageSwapperWithOpts(registryClient, opts...)
+	return NewWebhook(NewImageSwapperFromOpts(registryClient, opts...))
+}
+
+// NewWebhook returns the mutating webhook that runs imageSwapper on pods.
+func NewWebhook(imageSwapper *ImageSwapper) (webhook.Webhook, error) {
 	mt := kwhmutating.MutatorFunc(imageSwapper.Mutate)
 	mcfg := kwhmutating.WebhookConfig{
 		ID:      "k8s-image-swapper",

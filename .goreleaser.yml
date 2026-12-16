@@ -24,13 +24,16 @@ builds:
     ldflags:
       - -s -w
 
+# Pre-releases (vX.Y.Z-alpha.N, -beta.N, -rc.N) push only their exact
+# version tag. latest, X, X.Y and X.Y.Z move only on final releases.
+# GoReleaser skips image tags and manifests whose template renders empty.
 dockers:
   - image_templates:
-      - "ghcr.io/estahn/k8s-image-swapper:latest-amd64"
+      - "{{ if not .Prerelease }}ghcr.io/estahn/k8s-image-swapper:latest-amd64{{ end }}"
       - "ghcr.io/estahn/k8s-image-swapper:{{ .Version }}-amd64"
-      - "ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}.{{ .Patch }}-amd64"
-      - "ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}-amd64"
-      - "ghcr.io/estahn/k8s-image-swapper:{{ .Major }}-amd64"
+      - "{{ if not .Prerelease }}ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}.{{ .Patch }}-amd64{{ end }}"
+      - "{{ if not .Prerelease }}ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}-amd64{{ end }}"
+      - "{{ if not .Prerelease }}ghcr.io/estahn/k8s-image-swapper:{{ .Major }}-amd64{{ end }}"
     use: buildx
     dockerfile: Dockerfile
     goarch: amd64
@@ -45,11 +48,11 @@ dockers:
       - "--build-arg=VCS_REF={{.FullCommit}}"
       - "--platform=linux/amd64"
   - image_templates:
-      - "ghcr.io/estahn/k8s-image-swapper:latest-arm64v8"
+      - "{{ if not .Prerelease }}ghcr.io/estahn/k8s-image-swapper:latest-arm64v8{{ end }}"
       - "ghcr.io/estahn/k8s-image-swapper:{{ .Version }}-arm64v8"
-      - "ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}.{{ .Patch }}-arm64v8"
-      - "ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}-arm64v8"
-      - "ghcr.io/estahn/k8s-image-swapper:{{ .Major }}-arm64v8"
+      - "{{ if not .Prerelease }}ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}.{{ .Patch }}-arm64v8{{ end }}"
+      - "{{ if not .Prerelease }}ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}-arm64v8{{ end }}"
+      - "{{ if not .Prerelease }}ghcr.io/estahn/k8s-image-swapper:{{ .Major }}-arm64v8{{ end }}"
     use: buildx
     dockerfile: Dockerfile
     goarch: arm64
@@ -65,7 +68,7 @@ dockers:
     - "--platform=linux/arm64/v8"
 
 docker_manifests:
-  - name_template: ghcr.io/estahn/k8s-image-swapper:latest
+  - name_template: "{{ if not .Prerelease }}ghcr.io/estahn/k8s-image-swapper:latest{{ end }}"
     image_templates:
     - ghcr.io/estahn/k8s-image-swapper:latest-amd64
     - ghcr.io/estahn/k8s-image-swapper:latest-arm64v8
@@ -73,15 +76,15 @@ docker_manifests:
     image_templates:
     - ghcr.io/estahn/k8s-image-swapper:{{ .Version }}-amd64
     - ghcr.io/estahn/k8s-image-swapper:{{ .Version }}-arm64v8
-  - name_template: ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}.{{ .Patch }}
+  - name_template: "{{ if not .Prerelease }}ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}.{{ .Patch }}{{ end }}"
     image_templates:
     - ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}.{{ .Patch }}-amd64
     - ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}.{{ .Patch }}-arm64v8
-  - name_template: ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}
+  - name_template: "{{ if not .Prerelease }}ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}{{ end }}"
     image_templates:
     - ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}-amd64
     - ghcr.io/estahn/k8s-image-swapper:{{ .Major }}.{{ .Minor }}-arm64v8
-  - name_template: ghcr.io/estahn/k8s-image-swapper:{{ .Major }}
+  - name_template: "{{ if not .Prerelease }}ghcr.io/estahn/k8s-image-swapper:{{ .Major }}{{ end }}"
     image_templates:
     - ghcr.io/estahn/k8s-image-swapper:{{ .Major }}-amd64
     - ghcr.io/estahn/k8s-image-swapper:{{ .Major }}-arm64v8

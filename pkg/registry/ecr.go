@@ -213,6 +213,11 @@ func (e *ECRClient) PutImage() error {
 	panic("implement me")
 }
 
+// ForgetImage drops imageRef from the image existence cache.
+func (e *ECRClient) ForgetImage(imageRef ctypes.ImageReference) {
+	e.cache.Del(imageRef.DockerReference().String())
+}
+
 func (e *ECRClient) ImageExists(ctx context.Context, imageRef ctypes.ImageReference) bool {
 	ref := imageRef.DockerReference().String()
 	if e.cacheConfig.Enabled() {
