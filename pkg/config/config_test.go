@@ -40,8 +40,10 @@ func TestConfigParses(t *testing.T) {
 			name: "should render empty config with defaults",
 			cfg:  "",
 			expCfg: Config{
-				Cache:        defaultCache,
-				ImageBackend: DefaultImageBackend,
+				Cache:           defaultCache,
+				ImageBackend:    DefaultImageBackend,
+				ImageSwapPolicy: DefaultImageSwapPolicy,
+				ImageCopyPolicy: DefaultImageCopyPolicy,
 				Target: Registry{
 					Type:             "aws",
 					CreateRepository: true,
@@ -68,8 +70,10 @@ source:
     - jmespath: "obj.metadata.namespace != 'playground'"
 `,
 			expCfg: Config{
-				Cache:        defaultCache,
-				ImageBackend: DefaultImageBackend,
+				Cache:           defaultCache,
+				ImageBackend:    DefaultImageBackend,
+				ImageSwapPolicy: DefaultImageSwapPolicy,
+				ImageCopyPolicy: DefaultImageCopyPolicy,
 				Target: Registry{
 					Type:             "aws",
 					CreateRepository: true,
@@ -110,8 +114,10 @@ target:
           value: B
 `,
 			expCfg: Config{
-				Cache:        defaultCache,
-				ImageBackend: DefaultImageBackend,
+				Cache:           defaultCache,
+				ImageBackend:    DefaultImageBackend,
+				ImageSwapPolicy: DefaultImageSwapPolicy,
+				ImageCopyPolicy: DefaultImageCopyPolicy,
 				Target: Registry{
 					Type:             "aws",
 					CreateRepository: true,
@@ -157,8 +163,10 @@ source:
         region: "us-east-1"
 `,
 			expCfg: Config{
-				Cache:        defaultCache,
-				ImageBackend: DefaultImageBackend,
+				Cache:           defaultCache,
+				ImageBackend:    DefaultImageBackend,
+				ImageSwapPolicy: DefaultImageSwapPolicy,
+				ImageCopyPolicy: DefaultImageCopyPolicy,
 				Target: Registry{
 					Type:             "aws",
 					CreateRepository: true,
@@ -200,9 +208,11 @@ cache:
   jitter: 10m
 `,
 			expCfg: Config{
-				Cache:        Cache{TTL: time.Hour, Jitter: 10 * time.Minute},
-				ImageBackend: DefaultImageBackend,
-				Target:       defaultTarget,
+				Cache:           Cache{TTL: time.Hour, Jitter: 10 * time.Minute},
+				ImageBackend:    DefaultImageBackend,
+				ImageSwapPolicy: DefaultImageSwapPolicy,
+				ImageCopyPolicy: DefaultImageCopyPolicy,
+				Target:          defaultTarget,
 			},
 		},
 		{
@@ -212,9 +222,11 @@ cache:
   ttl: 0s
 `,
 			expCfg: Config{
-				Cache:        Cache{TTL: 0, Jitter: DefaultCacheJitter},
-				ImageBackend: DefaultImageBackend,
-				Target:       defaultTarget,
+				Cache:           Cache{TTL: 0, Jitter: DefaultCacheJitter},
+				ImageBackend:    DefaultImageBackend,
+				ImageSwapPolicy: DefaultImageSwapPolicy,
+				ImageCopyPolicy: DefaultImageCopyPolicy,
+				Target:          defaultTarget,
 			},
 		},
 		{
@@ -234,8 +246,10 @@ target:
           value: B
 `,
 			expCfg: Config{
-				Cache:        defaultCache,
-				ImageBackend: DefaultImageBackend,
+				Cache:           defaultCache,
+				ImageBackend:    DefaultImageBackend,
+				ImageSwapPolicy: DefaultImageSwapPolicy,
+				ImageCopyPolicy: DefaultImageCopyPolicy,
 				Target: Registry{
 					Type:             "aws",
 					CreateRepository: true,
@@ -273,8 +287,10 @@ target:
   createRepository: false
 `,
 			expCfg: Config{
-				Cache:        defaultCache,
-				ImageBackend: DefaultImageBackend,
+				Cache:           defaultCache,
+				ImageBackend:    DefaultImageBackend,
+				ImageSwapPolicy: DefaultImageSwapPolicy,
+				ImageCopyPolicy: DefaultImageCopyPolicy,
 				Target: Registry{
 					Type:             "aws",
 					CreateRepository: false,
@@ -302,8 +318,38 @@ imageCopySkipRegistries:
 			expCfg: Config{
 				Cache:                   defaultCache,
 				ImageBackend:            DefaultImageBackend,
+				ImageSwapPolicy:         DefaultImageSwapPolicy,
+				ImageCopyPolicy:         DefaultImageCopyPolicy,
 				Target:                  defaultTarget,
 				ImageCopySkipRegistries: []string{"docker.io", "registry.k8s.io"},
+			},
+		},
+		{
+			name: "should render image copy architectures",
+			cfg: `
+imageCopyArchitectures:
+  - amd64
+  - arm/v7
+`,
+			expCfg: Config{
+				Cache:                  defaultCache,
+				ImageBackend:           DefaultImageBackend,
+				ImageSwapPolicy:        DefaultImageSwapPolicy,
+				ImageCopyPolicy:        DefaultImageCopyPolicy,
+				Target:                 defaultTarget,
+				ImageCopyArchitectures: []string{"amd64", "arm/v7"},
+			},
+		},
+		{
+			name: "should keep configured image swap and copy policies",
+			cfg: `imageSwapPolicy: always
+imageCopyPolicy: immediate`,
+			expCfg: Config{
+				Cache:           defaultCache,
+				ImageBackend:    DefaultImageBackend,
+				ImageSwapPolicy: "always",
+				ImageCopyPolicy: "immediate",
+				Target:          defaultTarget,
 			},
 		},
 		{
@@ -325,8 +371,10 @@ imageCopySkipRegistries:
 						},
 					},
 				},
-				Cache:        defaultCache,
-				ImageBackend: "skopeo",
+				Cache:           defaultCache,
+				ImageBackend:    "skopeo",
+				ImageSwapPolicy: DefaultImageSwapPolicy,
+				ImageCopyPolicy: DefaultImageCopyPolicy,
 			},
 		},
 	}

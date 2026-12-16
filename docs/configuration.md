@@ -62,6 +62,9 @@ It asks both registries with a `HEAD` request, which Docker Hub
 
 If a digest can't be read, the image is copied as it was before digests were compared.
 
+With `imageCopyArchitectures`, the copy has a digest of its own, so the source digest of the last copy is remembered instead.
+After a restart of k8s-image-swapper, each such image is copied once more before the remembered digest takes over.
+
 !!! example
     ```yaml
     imageRefreshInterval: 24h
@@ -136,12 +139,37 @@ The option `imageBackend` (default: `native`) selects how images are inspected a
 There is no automatic fallback between the two. If the native backend causes problems, switch back to `skopeo` and
 [open an issue](https://github.com/estahn/k8s-image-swapper/issues) so it can be fixed.
 
-Both backends copy all architectures of an image and do not verify image signatures.
+Both backends copy all architectures of an image unless `imageCopyArchitectures` is set (native only), and do not verify image signatures.
 
 !!! example
     ```yaml
     imageBackend: skopeo
     ```
+
+## ImageCopyArchitectures
+
+By default every architecture of a multi-architecture image is copied. An image on Docker Hub often has five or more,
+and each one means more manifest requests to Docker Hub, which count towards its pull limit, and more storage in the target registry.
+
+The option `imageCopyArchitectures` (default: empty, all architectures) limits the copy to the Linux images for the listed architectures.
+Use the names from the image index, such as `amd64`, `arm64` or `arm`. `arm/v7` selects one variant, `arm` selects every variant.
+
+!!! example
+    ```yaml
+    imageCopyArchitectures:
+      - amd64
+      - arm64
+    ```
+
+Things to keep in mind:
+
+* Only the `native` image backend supports this option. k8s-image-swapper doesn't start with `imageBackend: skopeo` and `imageCopyArchitectures` set.
+* The copy in the target registry only contains the listed architectures. A pod scheduled on a node with another architecture fails with `ImagePullBackOff`,
+  so list every architecture your nodes run.
+* The copied image index differs from the source, so its digest differs too.
+* Images given by digest (`image@sha256:…`) are still copied with all architectures, because removing one would change the digest that pods pull.
+* Images that have none of the listed architectures are copied with all of them, and a warning is logged.
+* Images copied before the option was set keep all their architectures until they are copied again.
 
 ## Cache
 

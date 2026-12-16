@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/opencontainers/go-digest"
 	"github.com/rs/zerolog/log"
 	"go.podman.io/image/v5/docker/reference"
 	ctypes "go.podman.io/image/v5/types"
@@ -29,6 +30,8 @@ type ImageCopier struct {
 	// authFile is the path of the auth file for the source registry, once
 	// sourceAuthFile has written it.
 	authFile string
+	// sourceDigest is the digest of the source image, once isUpToDate has read it.
+	sourceDigest digest.Digest
 
 	context       context.Context
 	cancelContext context.CancelFunc
@@ -134,7 +137,7 @@ func (ic *ImageCopier) shouldCheckForUpdate() bool {
 	if ic.imagePullPolicy == corev1.PullAlways {
 		return true
 	}
-	return ic.imageSwapper.refresh.due(ic.destination().DockerReference().String())
+	return ic.imageSwapper.refresh.due(ic.destinationKey())
 }
 
 // isUpToDate compares the digests of the source image and its copy, asking
@@ -155,6 +158,14 @@ func (ic *ImageCopier) isUpToDate() bool {
 	if err != nil {
 		log.Ctx(ctx).Debug().Err(err).Msg("unable to get the digest of the source image, copying the image")
 		return false
+	}
+	ic.sourceDigest = sourceDigest
+
+	// A copy limited by imageCopyArchitectures has a digest of its own, so
+	// the source digest of the last copy is remembered and compared instead.
+	if copied, ok := ic.imageSwapper.copiedDigests.Load(ic.destinationKey()); ok && copied == sourceDigest {
+		log.Ctx(ctx).Trace().Str("digest", sourceDigest.String()).Msg("target image is up to date")
+		return true
 	}
 
 	targetDigest, err := registryClient.ImageDigest(ctx, ic.destination(), "")
@@ -208,7 +219,14 @@ func (ic *ImageCopier) taskCopyImage() error {
 	//
 	//	or transform registryClient creds into auth compatible form, e.g.
 	//	{"auths":{"aws_account_id.dkr.ecr.region.amazonaws.com":{"username":"AWS","password":"..."	}}}
-	return ic.imageSwapper.registryClient.CopyImage(ctx, ic.sourceImageRef, authFile, ic.destination(), ic.imageSwapper.registryClient.Credentials())
+	if err := ic.imageSwapper.registryClient.CopyImage(ctx, ic.sourceImageRef, authFile, ic.destination(), ic.imageSwapper.registryClient.Credentials()); err != nil {
+		return err
+	}
+
+	if ic.sourceDigest != "" {
+		ic.imageSwapper.copiedDigests.Store(ic.destinationKey(), ic.sourceDigest)
+	}
+	return nil
 }
 
 // sourceAuthFile returns the path of an auth file with the pull secrets of the
@@ -246,6 +264,11 @@ func (ic *ImageCopier) removeAuthFile() {
 		log.Ctx(ic.context).Err(err).Str("file", ic.authFile).Msg("failed removing auth file")
 	}
 	ic.authFile = ""
+}
+
+// destinationKey identifies the destination in the refresh bookkeeping.
+func (ic *ImageCopier) destinationKey() string {
+	return ic.destination().DockerReference().String()
 }
 
 // destination is where the image is pushed: the tag when the source has one

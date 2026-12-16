@@ -84,6 +84,15 @@ func TestImageSwapper_RefreshMutableTags(t *testing.T) {
 			wantLookups: 1,
 		},
 		{
+			name:        "always: a copy with its own digest (imageCopyArchitectures) is copied once",
+			image:       "nginx:latest",
+			pullPolicy:  corev1.PullAlways,
+			digests:     map[string]digest.Digest{source: newSHA, target: oldSHA},
+			admissions:  3,
+			wantCopies:  1,
+			wantLookups: 4,
+		},
+		{
 			name:        "always: images pinned by digest are never compared",
 			image:       "nginx@" + oldSHA.String(),
 			pullPolicy:  corev1.PullAlways,

@@ -37,6 +37,12 @@ const DefaultImageCopyDeadline = 8 * time.Second
 // DefaultImageBackend is the image backend used when none is configured.
 const DefaultImageBackend = "native"
 
+// DefaultImageSwapPolicy is the image swap policy used when none is configured.
+const DefaultImageSwapPolicy = "exists"
+
+// DefaultImageCopyPolicy is the image copy policy used when none is configured.
+const DefaultImageCopyPolicy = "delayed"
+
 const (
 	// DefaultCacheTTL is how long the existence of an image in the target registry is remembered.
 	DefaultCacheTTL = 24 * time.Hour
@@ -60,6 +66,10 @@ type Config struct {
 	// copied. Zero turns the check off. Pods with imagePullPolicy Always are
 	// checked on every admission regardless.
 	ImageRefreshInterval time.Duration `yaml:"imageRefreshInterval"`
+
+	// ImageCopyArchitectures limits which Linux architectures of a
+	// multi-architecture image are copied, e.g. "amd64" or "arm/v7". Empty copies all.
+	ImageCopyArchitectures []string `yaml:"imageCopyArchitectures"`
 
 	Cache Cache `yaml:"cache"`
 
@@ -252,4 +262,6 @@ func SetViperDefaults(v *viper.Viper) {
 	v.SetDefault("Cache.TTL", DefaultCacheTTL)
 	v.SetDefault("Cache.Jitter", DefaultCacheJitter)
 	v.SetDefault("ImageBackend", DefaultImageBackend)
+	v.SetDefault("ImageSwapPolicy", DefaultImageSwapPolicy)
+	v.SetDefault("ImageCopyPolicy", DefaultImageCopyPolicy)
 }

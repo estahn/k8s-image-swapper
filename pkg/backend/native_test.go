@@ -27,9 +27,11 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	ggcrtypes "github.com/google/go-containerregistry/pkg/v1/types"
+	"github.com/opencontainers/go-digest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.podman.io/image/v5/docker"
+	"go.podman.io/image/v5/manifest"
 	ctypes "go.podman.io/image/v5/types"
 )
 
@@ -199,22 +201,29 @@ func TestIsNotFound(t *testing.T) {
 }
 
 func TestNew(t *testing.T) {
-	b, err := New(NameNative)
+	b, err := New(NameNative, Options{})
 	require.NoError(t, err)
 	assert.IsType(t, &Native{}, b)
 
 	t.Setenv("PATH", t.TempDir())
-	_, err = New(NameSkopeo)
+	_, err = New(NameSkopeo, Options{})
 	require.Error(t, err, "skopeo must be on PATH")
 
 	bin, _ := fakeSkopeo(t, "0")
 	t.Setenv("PATH", filepath.Dir(bin))
-	b, err = New(NameSkopeo)
+	b, err = New(NameSkopeo, Options{})
 	require.NoError(t, err)
 	assert.IsType(t, &Skopeo{}, b)
 
-	_, err = New("docker")
+	_, err = New("docker", Options{})
 	require.Error(t, err)
+
+	_, err = New(NameSkopeo, Options{Architectures: []string{"amd64"}})
+	require.ErrorContains(t, err, "architectures")
+
+	b, err = New(NameNative, Options{Architectures: []string{"amd64"}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"amd64"}, b.(*Native).Architectures)
 }
 
 // TestNativeCopyDigestToTag copies an image pinned by digest to a tag, which
@@ -293,4 +302,110 @@ func TestNativeDigest(t *testing.T) {
 
 	_, err = n.Digest(ctx, mustRef(t, src.host+"/library/missing:latest"), Credentials{})
 	require.Error(t, err)
+}
+
+// platforms returns the platforms of the image index at repo:tag.
+func (r testRegistry) platforms(t *testing.T, repoTag string) []string {
+	t.Helper()
+	tag, err := name.NewTag(r.host + "/" + repoTag)
+	require.NoError(t, err)
+	idx, err := remote.Index(tag, remote.WithTransport(r.srv.Client().Transport))
+	require.NoError(t, err)
+	m, err := idx.IndexManifest()
+	require.NoError(t, err)
+	var platforms []string
+	for _, d := range m.Manifests {
+		platforms = append(platforms, d.Platform.OS+"/"+d.Platform.Architecture)
+	}
+	return platforms
+}
+
+func TestNativeCopyArchitectures(t *testing.T) {
+	certDir := t.TempDir()
+	src := startRegistry(t, certDir)
+	dst := startRegistry(t, certDir)
+	full := src.pushIndex(t, "library/app:1.0")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	n := newTestNative(certDir)
+	n.Architectures = []string{"arm64"}
+
+	t.Run("by tag copies only the configured architectures", func(t *testing.T) {
+		dstRef := mustRef(t, dst.host+"/docker.io/library/app:1.0")
+		require.NoError(t, n.Copy(ctx, mustRef(t, src.host+"/library/app:1.0"), Credentials{}, dstRef, Credentials{}))
+		assert.Equal(t, []string{"linux/arm64"}, dst.platforms(t, "docker.io/library/app:1.0"))
+		assert.NotEqual(t, full, dst.digest(t, "docker.io/library/app:1.0"))
+	})
+
+	t.Run("by digest copies all architectures to keep the digest", func(t *testing.T) {
+		dstRef := mustRef(t, dst.host+"/docker.io/library/app:pinned")
+		require.NoError(t, n.Copy(ctx, mustRef(t, src.host+"/library/app@"+full.String()), Credentials{}, dstRef, Credentials{}))
+		assert.Equal(t, full, dst.digest(t, "docker.io/library/app:pinned"))
+	})
+
+	t.Run("without a matching architecture copies all architectures", func(t *testing.T) {
+		other := newTestNative(certDir)
+		other.Architectures = []string{"s390x"}
+		dstRef := mustRef(t, dst.host+"/docker.io/library/app:other")
+		require.NoError(t, other.Copy(ctx, mustRef(t, src.host+"/library/app:1.0"), Credentials{}, dstRef, Credentials{}))
+		assert.Equal(t, full, dst.digest(t, "docker.io/library/app:other"))
+	})
+
+	t.Run("a single image is copied as is", func(t *testing.T) {
+		img, err := random.Image(512, 1)
+		require.NoError(t, err)
+		tag, err := name.NewTag(src.host + "/library/single:1.0")
+		require.NoError(t, err)
+		require.NoError(t, remote.Write(tag, img, remote.WithTransport(src.srv.Client().Transport)))
+		want, err := img.Digest()
+		require.NoError(t, err)
+
+		dstRef := mustRef(t, dst.host+"/docker.io/library/single:1.0")
+		require.NoError(t, n.Copy(ctx, mustRef(t, src.host+"/library/single:1.0"), Credentials{}, dstRef, Credentials{}))
+		assert.Equal(t, want, dst.digest(t, "docker.io/library/single:1.0"))
+	})
+
+	t.Run("a missing image fails", func(t *testing.T) {
+		dstRef := mustRef(t, dst.host+"/docker.io/library/missing:1.0")
+		err := n.Copy(ctx, mustRef(t, src.host+"/library/missing:1.0"), Credentials{}, dstRef, Credentials{})
+		require.ErrorContains(t, err, "library/missing:1.0")
+	})
+}
+
+func TestMatchArchitectures(t *testing.T) {
+	list, err := manifest.ListFromBlob([]byte(`{
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.oci.image.index.v1+json",
+  "manifests": [
+    {"mediaType": "application/vnd.oci.image.manifest.v1+json", "size": 1, "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "platform": {"os": "linux", "architecture": "amd64"}},
+    {"mediaType": "application/vnd.oci.image.manifest.v1+json", "size": 1, "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "platform": {"os": "linux", "architecture": "arm", "variant": "v6"}},
+    {"mediaType": "application/vnd.oci.image.manifest.v1+json", "size": 1, "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333", "platform": {"os": "linux", "architecture": "arm", "variant": "v7"}},
+    {"mediaType": "application/vnd.oci.image.manifest.v1+json", "size": 1, "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444", "platform": {"os": "windows", "architecture": "amd64"}},
+    {"mediaType": "application/vnd.oci.image.manifest.v1+json", "size": 1, "digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555", "platform": {"os": "unknown", "architecture": "unknown"}}
+  ]
+}`), "application/vnd.oci.image.index.v1+json")
+	require.NoError(t, err)
+
+	short := func(ds []digest.Digest) []string {
+		var out []string
+		for _, d := range ds {
+			out = append(out, d.Encoded()[:1])
+		}
+		return out
+	}
+
+	for _, tt := range []struct {
+		archs []string
+		want  []string
+	}{
+		{[]string{"amd64"}, []string{"1"}},
+		{[]string{"arm"}, []string{"2", "3"}},
+		{[]string{"amd64", "arm/v7"}, []string{"1", "3"}},
+		{[]string{"riscv64"}, nil},
+	} {
+		got, err := matchArchitectures(list, tt.archs)
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, short(got), "architectures %v", tt.archs)
+	}
 }
