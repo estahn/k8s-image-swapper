@@ -27,7 +27,7 @@ type Backend interface {
 	// Exists reports whether the image exists in its registry. A missing image
 	// or repository is not an error.
 	Exists(ctx context.Context, ref ctypes.ImageReference, creds Credentials) (bool, error)
-	// Copy copies the image, all architectures included, from src to dest.
+	// Copy copies the image from src to dest, by default with all its architectures.
 	// When src is pinned by digest the copy keeps that digest, or fails, so
 	// dest can be pushed by tag and still be pulled by the same digest.
 	Copy(ctx context.Context, src ctypes.ImageReference, srcCreds Credentials, dest ctypes.ImageReference, destCreds Credentials) error
@@ -45,17 +45,29 @@ func pinnedByDigest(ref ctypes.ImageReference) bool {
 	return ok
 }
 
+// Options configures a backend created by New.
+type Options struct {
+	// Architectures limits which Linux images of a multi-architecture image
+	// are copied. Empty copies all of them. Only the native backend supports it.
+	Architectures []string
+}
+
 // New returns the backend with the given name.
-func New(name string) (Backend, error) {
+func New(name string, opts Options) (Backend, error) {
 	switch name {
 	case NameSkopeo:
+		if len(opts.Architectures) > 0 {
+			return nil, fmt.Errorf("image backend %q can't limit the copied architectures, use %q", name, NameNative)
+		}
 		s := NewSkopeo()
 		if _, err := exec.LookPath(s.Binary); err != nil {
 			return nil, fmt.Errorf("image backend %q needs the skopeo binary: %w", name, err)
 		}
 		return s, nil
 	case NameNative:
-		return NewNative(), nil
+		n := NewNative()
+		n.Architectures = opts.Architectures
+		return n, nil
 	default:
 		return nil, fmt.Errorf("unknown image backend %q, valid backends: %s, %s", name, NameNative, NameSkopeo)
 	}

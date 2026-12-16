@@ -61,6 +61,9 @@ type Config struct {
 	ImageCopyPolicy         string        `yaml:"imageCopyPolicy" validate:"oneof=delayed immediate force none"`
 	ImageCopyDeadline       time.Duration `yaml:"imageCopyDeadline"`
 	ImageCopySkipRegistries []string      `yaml:"imageCopySkipRegistries"`
+	// ImageCopyArchitectures limits which Linux architectures of a
+	// multi-architecture image are copied, e.g. "amd64" or "arm/v7". Empty copies all.
+	ImageCopyArchitectures []string `yaml:"imageCopyArchitectures"`
 
 	Cache Cache `yaml:"cache"`
 
