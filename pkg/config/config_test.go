@@ -325,6 +325,22 @@ imageCopySkipRegistries:
 			},
 		},
 		{
+			name: "should render image copy architectures",
+			cfg: `
+imageCopyArchitectures:
+  - amd64
+  - arm/v7
+`,
+			expCfg: Config{
+				Cache:                  defaultCache,
+				ImageBackend:           DefaultImageBackend,
+				ImageSwapPolicy:        DefaultImageSwapPolicy,
+				ImageCopyPolicy:        DefaultImageCopyPolicy,
+				Target:                 defaultTarget,
+				ImageCopyArchitectures: []string{"amd64", "arm/v7"},
+			},
+		},
+		{
 			name: "should keep configured image swap and copy policies",
 			cfg: `imageSwapPolicy: always
 imageCopyPolicy: immediate`,
