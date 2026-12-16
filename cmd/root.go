@@ -23,7 +23,9 @@ package cmd
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
+	stdlog "log"
 	"net/http"
 	"os"
 	"os/signal"
@@ -35,6 +37,7 @@ import (
 	"github.com/estahn/k8s-image-swapper/v2/pkg/registry"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/secrets"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/types"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/utils"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/webhook"
 	homedir "github.com/mitchellh/go-homedir"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -155,13 +158,29 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 			ReadTimeout:  time.Second * 15,
 			IdleTimeout:  time.Second * 60,
 			Handler:      handler,
+			ErrorLog:     stdlog.New(utils.TLSErrorLogWriter{}, "", 0),
 		}
 
 		go func() {
 			log.Info().Msgf("Listening on %v", cfg.ListenAddress)
 			//err = http.ListenAndServeTLS(":8080", cfg.certFile, cfg.keyFile, whHandler)
 			if cfg.TLSCertFile != "" && cfg.TLSKeyFile != "" {
-				if err := srv.ListenAndServeTLS(cfg.TLSCertFile, cfg.TLSKeyFile); err != nil {
+				kpr, err := utils.NewKeypairReloader(cfg.TLSCertFile, cfg.TLSKeyFile)
+				if err != nil {
+					log.Err(err).Msg("Failed to load key pair")
+					os.Exit(1)
+				}
+
+				// Reload the key pair when it changes on disk, e.g. after cert-manager renews it.
+				go func() {
+					if err := kpr.Watch(context.Background(), utils.DefaultCertPollInterval); err != nil {
+						log.Err(err).Msg("TLS certificate watcher stopped, rotated certificates will not be picked up")
+					}
+				}()
+
+				// GetCertificate runs on every TLS handshake and returns the cached key pair.
+				srv.TLSConfig = &tls.Config{GetCertificate: kpr.GetCertificateFunc()}
+				if err := srv.ListenAndServeTLS("", ""); err != nil {
 					log.Err(err).Msg("error serving webhook")
 					os.Exit(1)
 				}
