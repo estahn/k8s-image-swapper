@@ -25,6 +25,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	stdlog "log"
 	"net/http"
 	"os"
 	"os/signal"
@@ -156,6 +157,7 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 			ReadTimeout:  time.Second * 15,
 			IdleTimeout:  time.Second * 60,
 			Handler:      handler,
+			ErrorLog:     stdlog.New(utils.TLSErrorLogWriter{}, "", 0),
 		}
 
 		go func() {
@@ -168,7 +170,14 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 					os.Exit(1)
 				}
 
-				// this will check if there are new certs before every tls handshake
+				// Reload the key pair when it changes on disk, e.g. after cert-manager renews it.
+				go func() {
+					if err := kpr.Watch(context.Background(), utils.DefaultCertPollInterval); err != nil {
+						log.Err(err).Msg("TLS certificate watcher stopped, rotated certificates will not be picked up")
+					}
+				}()
+
+				// GetCertificate runs on every TLS handshake and returns the cached key pair.
 				srv.TLSConfig = &tls.Config{GetCertificate: kpr.GetCertificateFunc()}
 				if err := srv.ListenAndServeTLS("", ""); err != nil {
 					log.Err(err).Msg("error serving webhook")

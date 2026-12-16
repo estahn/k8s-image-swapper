@@ -10,6 +10,18 @@ It is also possible to provide a list of ECRs to which authentication is handled
 
 Not yet, they require a pod rotation.
 
+### Is a renewed TLS certificate picked up without a restart?
+
+Yes. The webhook watches the files given by `--tls-cert-file` and `--tls-key-file` and reloads them when they change, for example when cert-manager renews the certificate in the mounted Secret. It also re-reads them every minute in case a file change is missed. If the new files cannot be loaded, the current certificate keeps being served and an error is logged.
+
+These Prometheus metrics on `/metrics` help to alert on certificate problems:
+
+* `k8s_image_swapper_tls_cert_expiry_timestamp_seconds`: expiry of the certificate being served, as a Unix timestamp.
+* `k8s_image_swapper_tls_cert_reloads_total{result="success|error"}`: certificate reloads.
+* `k8s_image_swapper_tls_handshake_errors_total`: failed TLS handshakes.
+
+Log lines such as `remote error: tls: bad certificate` mean the Kubernetes API server rejected the webhook certificate. Check that it has not expired, that its DNS names match the webhook service (e.g. `<service>.<namespace>.svc`), and that the `caBundle` of the `MutatingWebhookConfiguration` matches the CA that signed it.
+
 ### What happens if the image is not found in the target registry?
 
 Please see [Configuration > ImageCopyPolicy](configuration.md#imagecopypolicy).
