@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -145,4 +146,23 @@ func TestImageCopier_createRepositoryEnabledByDefault(t *testing.T) {
 	imageSwapper, _ := mutator.(*ImageSwapper)
 
 	assert.True(t, imageSwapper.createRepository)
+}
+
+// Regression test for #135: a failure to write the temporary auth file must be
+// returned as an error rather than panic on a nil *os.File.
+func TestImageCopier_taskCopyImageAuthFileError(t *testing.T) {
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "does-not-exist"))
+
+	mutator := NewImageSwapperWithOpts(nil)
+	imageSwapper, _ := mutator.(*ImageSwapper)
+
+	imageCopier := &ImageCopier{
+		imageSwapper: imageSwapper,
+		context:      context.Background(),
+		sourcePod:    &corev1.Pod{},
+	}
+
+	var err error
+	assert.NotPanics(t, func() { err = imageCopier.taskCopyImage() })
+	assert.ErrorContains(t, err, "generating auth file")
 }

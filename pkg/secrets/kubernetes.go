@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -61,10 +62,10 @@ func (r *ImagePullSecretsResult) AuthFile() (*os.File, error) {
 		return nil, err
 	}
 
-	if _, err := tmpfile.Write(r.Aggregate); err != nil {
-		return nil, err
-	}
-	if err := tmpfile.Close(); err != nil {
+	_, writeErr := tmpfile.Write(r.Aggregate)
+	closeErr := tmpfile.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		_ = os.Remove(tmpfile.Name())
 		return nil, err
 	}
 
@@ -93,7 +94,7 @@ func (p *KubernetesImagePullSecretsProvider) GetImagePullSecrets(ctx context.Con
 		ServiceAccounts(pod.Namespace).
 		Get(ctx, pod.Spec.ServiceAccountName, metav1.GetOptions{})
 	if err != nil {
-		log.Ctx(ctx).Warn().Msg("error fetching referenced service account, continue without service account imagePullSecrets")
+		log.Ctx(ctx).Warn().Err(err).Msg("error fetching referenced service account, continue without service account imagePullSecrets")
 	}
 
 	if serviceAccount != nil {
