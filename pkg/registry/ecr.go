@@ -21,6 +21,7 @@ import (
 	"github.com/estahn/k8s-image-swapper/v2/pkg/backend"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
 	"github.com/go-co-op/gocron"
+	"github.com/opencontainers/go-digest"
 	"github.com/rs/zerolog/log"
 	ctypes "go.podman.io/image/v5/types"
 )
@@ -192,6 +193,16 @@ func (e *ECRClient) CopyImage(ctx context.Context, srcRef ctypes.ImageReference,
 		srcRef, backend.Credentials{AuthFile: srcCreds},
 		destRef, backend.Credentials{Creds: destCreds},
 	)
+}
+
+// ImageDigest returns the digest of the image, using the client's credentials
+// for images in this registry and the auth file srcCreds for others.
+func (e *ECRClient) ImageDigest(ctx context.Context, imageRef ctypes.ImageReference, srcCreds string) (digest.Digest, error) {
+	creds := backend.Credentials{AuthFile: srcCreds}
+	if e.IsOrigin(imageRef) {
+		creds = backend.Credentials{Creds: e.Credentials()}
+	}
+	return e.backend.Digest(ctx, imageRef, creds)
 }
 
 func (e *ECRClient) PullImage() error {

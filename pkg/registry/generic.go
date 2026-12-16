@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dgraph-io/ristretto"
+	"github.com/opencontainers/go-digest"
 	"github.com/rs/zerolog/log"
 	"go.podman.io/image/v5/docker/reference"
 	ctypes "go.podman.io/image/v5/types"
@@ -94,6 +95,16 @@ func (g *GenericClient) CopyImage(ctx context.Context, srcRef ctypes.ImageRefere
 	}
 
 	return g.backend.Copy(ctx, srcRef, src, destRef, dest)
+}
+
+// ImageDigest returns the digest of the image, using the client's credentials
+// for images in this registry and the auth file srcCreds for others.
+func (g *GenericClient) ImageDigest(ctx context.Context, imageRef ctypes.ImageReference, srcCreds string) (digest.Digest, error) {
+	creds := backend.Credentials{AuthFile: srcCreds}
+	if g.IsOrigin(imageRef) {
+		creds = g.creds()
+	}
+	return g.backend.Digest(ctx, imageRef, creds)
 }
 
 func (g *GenericClient) PullImage() error {

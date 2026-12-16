@@ -12,6 +12,7 @@ import (
 
 	"github.com/docker/distribution/registry/api/errcode"
 	v2 "github.com/docker/distribution/registry/api/v2"
+	"github.com/opencontainers/go-digest"
 	"github.com/rs/zerolog/log"
 	"go.podman.io/common/pkg/retry"
 	"go.podman.io/image/v5/copy"
@@ -135,6 +136,23 @@ func (n *Native) Exists(ctx context.Context, ref ctypes.ImageReference, creds Cr
 	default:
 		return false, fmt.Errorf("inspecting %s: %w", ref.StringWithinTransport(), err)
 	}
+}
+
+// Digest asks the registry for the digest of the image with a HEAD request.
+func (n *Native) Digest(ctx context.Context, ref ctypes.ImageReference, creds Credentials) (digest.Digest, error) {
+	sc := n.systemContext(creds)
+
+	var d digest.Digest
+	err := retry.IfNecessary(ctx, func() error {
+		var err error
+		d, err = docker.GetDigest(ctx, sc, ref)
+		return err
+	}, n.retryOptions())
+	if err != nil {
+		return "", fmt.Errorf("getting digest of %s: %w", ref.StringWithinTransport(), err)
+	}
+
+	return d, nil
 }
 
 // Copy copies all architectures of the image.

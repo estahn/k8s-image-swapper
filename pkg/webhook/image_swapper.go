@@ -96,6 +96,15 @@ func normalizeRegistries(registries []string) []string {
 	return normalized
 }
 
+// ImageRefreshInterval allows to pass the imageRefreshInterval option.
+// Images given by tag are checked for a newer version in the source registry
+// at most once per interval after they have been copied. Zero turns it off.
+func ImageRefreshInterval(interval time.Duration) Option {
+	return func(swapper *ImageSwapper) {
+		swapper.refresh = newRefreshTracker(interval)
+	}
+}
+
 // Copier allows to pass the copier option
 func Copier(pool *pond.WorkerPool) Option {
 	return func(swapper *ImageSwapper) {
@@ -121,6 +130,10 @@ type ImageSwapper struct {
 	createRepository bool
 
 	imageCopySkipRegistries []string
+
+	// refresh decides when a copied image given by tag is checked for a newer
+	// version in its source registry.
+	refresh *refreshTracker
 }
 
 // NewImageSwapper returns a new ImageSwapper initialized.

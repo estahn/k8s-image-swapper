@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 
+	"github.com/opencontainers/go-digest"
 	"go.podman.io/image/v5/docker/reference"
 	ctypes "go.podman.io/image/v5/types"
 )
@@ -27,6 +28,10 @@ type Backend interface {
 	// Exists reports whether the image exists in its registry. A missing image
 	// or repository is not an error.
 	Exists(ctx context.Context, ref ctypes.ImageReference, creds Credentials) (bool, error)
+	// Digest returns the digest of the image's manifest, or of its manifest
+	// list for a multi-architecture image. It asks the registry with a HEAD
+	// request, which Docker Hub does not count as a pull.
+	Digest(ctx context.Context, ref ctypes.ImageReference, creds Credentials) (digest.Digest, error)
 	// Copy copies the image, all architectures included, from src to dest.
 	// When src is pinned by digest the copy keeps that digest, or fails, so
 	// dest can be pushed by tag and still be pulled by the same digest.
