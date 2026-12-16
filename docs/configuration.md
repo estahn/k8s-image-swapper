@@ -139,7 +139,7 @@ The option `imageBackend` (default: `native`) selects how images are inspected a
 There is no automatic fallback between the two. If the native backend causes problems, switch back to `skopeo` and
 [open an issue](https://github.com/estahn/k8s-image-swapper/issues) so it can be fixed.
 
-Both backends copy all architectures of an image unless `imageCopyArchitectures` is set (native only), and do not verify image signatures.
+Both backends copy all architectures of an image unless `imageCopyArchitectures` is set (native only), and do not verify image signatures. Set `imageCopySignatures` to copy cosign signatures with the image.
 
 !!! example
     ```yaml
@@ -170,6 +170,35 @@ Things to keep in mind:
 * Images given by digest (`image@sha256:…`) are still copied with all architectures, because removing one would change the digest that pods pull.
 * Images that have none of the listed architectures are copied with all of them, and a warning is logged.
 * Images copied before the option was set keep all their architectures until they are copied again.
+
+## ImageCopySignatures
+
+Policy engines such as [Kyverno](https://kyverno.io/docs/policy-types/cluster-policy/verify-images/) verify image signatures at admission,
+after k8s-image-swapper has swapped the image. They then look for the signature next to the copy in the target registry, where it is missing,
+and reject the pod with `no matching signatures`.
+
+The option `imageCopySignatures` (default: `false`) copies the [cosign](https://github.com/sigstore/cosign) signatures, attestations and SBOMs
+of an image along with it, like `cosign copy` does. cosign stores them as images under the tags `sha256-<digest>.sig`, `.att` and `.sbom`
+in the repository of the image, and k8s-image-swapper copies whichever of those tags exist, unchanged, to the same tags in the target repository.
+
+!!! example
+    ```yaml
+    imageCopySignatures: true
+    imageCopyPolicy: immediate
+    ```
+
+Things to keep in mind:
+
+* Signatures are bound to the image digest, so they are only copied when the copy has the digest of the source.
+  With `imageCopyArchitectures`, a multi-architecture image given by tag gets a digest of its own and its signatures are not copied (a warning is logged).
+* Signatures are copied together with the image. Images copied before the option was set get their signatures when they are copied again,
+  e.g. when a moving tag changes. A signature added to an image after it was copied is not picked up until then.
+* Signatures stored as OCI referrers, which cosign 3 does by default with its bundle format, are not copied yet. Only the tag-based format is.
+* With `imageCopyPolicy: delayed`, a pod can reach the policy engine before its signature is copied. Use `immediate` or `force` so the copy finishes first.
+* Each signature that exists costs one more manifest pull from the source registry. Checking whether one exists uses `HEAD` requests,
+  which Docker Hub doesn't count as pulls.
+* ECR repositories with immutable tags reject an updated signature tag, for example after an image was signed again.
+* k8s-image-swapper does not verify signatures itself.
 
 ## Cache
 

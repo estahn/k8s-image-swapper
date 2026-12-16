@@ -8,6 +8,7 @@ import (
 
 	"github.com/opencontainers/go-digest"
 	"github.com/rs/zerolog/log"
+	"go.podman.io/image/v5/docker"
 	"go.podman.io/image/v5/docker/reference"
 	ctypes "go.podman.io/image/v5/types"
 	corev1 "k8s.io/api/core/v1"
@@ -72,6 +73,10 @@ func (ic *ImageCopier) start() {
 		{
 			function:    ic.taskCopyImage,
 			description: "copying image data to target repository",
+		},
+		{
+			function:    ic.taskCopySignatures,
+			description: "copying image signatures to target repository",
 		},
 	}
 
@@ -227,6 +232,89 @@ func (ic *ImageCopier) taskCopyImage() error {
 		ic.imageSwapper.copiedDigests.Store(ic.destinationKey(), ic.sourceDigest)
 	}
 	return nil
+}
+
+// signatureTagSuffixes are the tags cosign stores next to an image, as
+// sha256-<digest>.<suffix>: signatures, attestations and attached SBOMs.
+var signatureTagSuffixes = []string{"sig", "att", "sbom"}
+
+// taskCopySignatures copies the cosign signatures, attestations and SBOMs of
+// the image, if it has any, so they can be verified against the copy. They
+// are bound to the image digest, so they are only copied when the copy has
+// the digest of the source. Signatures stored as OCI referrers (the cosign
+// bundle format) are not copied.
+func (ic *ImageCopier) taskCopySignatures() error {
+	if !ic.imageSwapper.copySignatures {
+		return nil
+	}
+
+	ctx := ic.context
+	registryClient := ic.imageSwapper.registryClient
+
+	authFile, err := ic.sourceAuthFile()
+	if err != nil {
+		return err
+	}
+
+	sourceDigest := ic.sourceDigest
+	if canonical, ok := ic.sourceImageRef.DockerReference().(reference.Canonical); ok {
+		sourceDigest = canonical.Digest()
+	}
+	if sourceDigest == "" {
+		if sourceDigest, err = registryClient.ImageDigest(ctx, ic.sourceImageRef, authFile); err != nil {
+			return fmt.Errorf("getting the digest of the source image: %w", err)
+		}
+	}
+
+	targetDigest, err := registryClient.ImageDigest(ctx, ic.destination(), "")
+	if err != nil {
+		return fmt.Errorf("getting the digest of the copied image: %w", err)
+	}
+	if targetDigest != sourceDigest {
+		// e.g. a copy limited by imageCopyArchitectures.
+		log.Ctx(ctx).Warn().
+			Str("source-digest", sourceDigest.String()).
+			Str("target-digest", targetDigest.String()).
+			Msg("copied image has another digest than its source, its signatures would not match and are not copied")
+		return nil
+	}
+
+	var errs []error
+	for _, suffix := range signatureTagSuffixes {
+		tag := fmt.Sprintf("%s-%s.%s", sourceDigest.Algorithm(), sourceDigest.Encoded(), suffix)
+
+		src, err := withTagRef(ic.sourceImageRef, tag)
+		if err != nil {
+			return err
+		}
+		// Most images have no attestations or SBOMs, and many no signature.
+		// A HEAD request tells, and Docker Hub doesn't count it as a pull.
+		if _, err := registryClient.ImageDigest(ctx, src, authFile); err != nil {
+			log.Ctx(ctx).Trace().Err(err).Str("ref", src.DockerReference().String()).Msg("no signature artifact")
+			continue
+		}
+
+		dest, err := withTagRef(ic.targetImageRef, tag)
+		if err != nil {
+			return err
+		}
+		if err := registryClient.CopyImage(ctx, src, authFile, dest, registryClient.Credentials()); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		log.Ctx(ctx).Debug().Str("ref", dest.DockerReference().String()).Msg("copied signature artifact")
+	}
+
+	return errors.Join(errs...)
+}
+
+// withTagRef returns the image reference for tag in the repository of ref.
+func withTagRef(ref ctypes.ImageReference, tag string) (ctypes.ImageReference, error) {
+	tagged, err := reference.WithTag(reference.TrimNamed(ref.DockerReference()), tag)
+	if err != nil {
+		return nil, fmt.Errorf("tag %s for %s: %w", tag, ref.DockerReference().String(), err)
+	}
+	return docker.NewReference(tagged)
 }
 
 // sourceAuthFile returns the path of an auth file with the pull secrets of the

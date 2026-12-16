@@ -341,6 +341,18 @@ imageCopyArchitectures:
 			},
 		},
 		{
+			name: "should render image copy signatures",
+			cfg:  `imageCopySignatures: true`,
+			expCfg: Config{
+				Cache:               defaultCache,
+				ImageBackend:        DefaultImageBackend,
+				ImageSwapPolicy:     DefaultImageSwapPolicy,
+				ImageCopyPolicy:     DefaultImageCopyPolicy,
+				Target:              defaultTarget,
+				ImageCopySignatures: true,
+			},
+		},
+		{
 			name: "should keep configured image swap and copy policies",
 			cfg: `imageSwapPolicy: always
 imageCopyPolicy: immediate`,
