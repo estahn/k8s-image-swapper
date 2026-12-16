@@ -21,6 +21,7 @@ emit() {
     echo "sha=${2:-}"
     echo "create_tag=${3:-false}"
     echo "notes=${4:-}"
+    echo "prerelease=$([[ "${1:-}" == *-* ]] && echo true || echo false)"
   } >>"$out"
 }
 
@@ -85,8 +86,13 @@ else
 fi
 
 notes_file="docs/releases/${tag}.md"
+# A pre-release (v2.0.0-alpha.1) without its own notes uses the notes of the
+# release it leads up to (v2.0.0); the workflow marks them as a pre-release.
+final_notes="docs/releases/${tag%%-*}.md"
 if git cat-file -e "${sha}:${notes_file}" 2>/dev/null; then
   notes="${notes_file}"
+elif [[ "$tag" == *-* ]] && git cat-file -e "${sha}:${final_notes}" 2>/dev/null; then
+  notes="${final_notes}"
 elif [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.0$ ]]; then
   echo "::error::${tag} is a minor or major release and needs curated notes in ${notes_file}"
   exit 1

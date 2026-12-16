@@ -109,3 +109,13 @@ GoReleaser's changelog, grouped by commit type. On the 1st of each month the
 workflow cuts the next patch release by itself if code, dependencies or the
 image changed since the last tag. It skips the month if a `feat:` or breaking
 change is waiting, since those need a hand-written release.
+
+### Pre-releases
+
+To let people try a release before it is final, release `vX.Y.Z-alpha.N`
+(or `-beta.N`, `-rc.N`) the same way. Without its own
+`docs/releases/vX.Y.Z-alpha.N.md`, a pre-release uses the notes of
+`vX.Y.Z` with a pre-release warning on top. GitHub marks it as a pre-release,
+and only the exact image tag (`X.Y.Z-alpha.N`) is pushed: `latest`, `X`, `X.Y`
+and `X.Y.Z` stay on the last final release. The monthly patch release ignores
+pre-releases.
