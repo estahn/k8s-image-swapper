@@ -69,11 +69,30 @@ func CreateRepository(createRepository bool) Option {
 	}
 }
 
-// ImageCopySkipRegistries allows to pass the skipRegistries option
+// ImageCopySkipRegistries allows to pass the imageCopySkipRegistries option.
+// Images from these source registries are swapped but not copied, for example
+// because a pull through cache in the target registry serves them.
 func ImageCopySkipRegistries(registries []string) Option {
 	return func(swapper *ImageSwapper) {
-		swapper.imageCopySkipRegistries = registries
+		swapper.imageCopySkipRegistries = normalizeRegistries(registries)
 	}
+}
+
+// normalizeRegistries lowercases the registry domains and maps the Docker Hub
+// aliases to docker.io, the domain image references are normalized to.
+func normalizeRegistries(registries []string) []string {
+	normalized := make([]string, 0, len(registries))
+	for _, r := range registries {
+		r = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(r)), "/")
+		switch r {
+		case "":
+			continue
+		case "index.docker.io", "registry-1.docker.io":
+			r = "docker.io"
+		}
+		normalized = append(normalized, r)
+	}
+	return normalized
 }
 
 // Copier allows to pass the copier option
@@ -232,47 +251,10 @@ func (p *ImageSwapper) Mutate(ctx context.Context, ar *kwhmodel.AdmissionReview,
 			targetRef := p.targetRef(srcRef)
 			targetImage := targetRef.DockerReference().String()
 
-			// check if the registry domain is in the skip list and skip the image if it is - used when the private registry already has configured pull through cache for the source registry
-			domain := reference.Domain(srcRef.DockerReference())
-			makeCopy := true
-			for _, skipRegistry := range p.imageCopySkipRegistries {
-				if strings.EqualFold(domain, skipRegistry) {
-					log.Ctx(lctx).Debug().Str("registry", domain).Msg("skip due to source registry being in the skip list")
-					makeCopy = false
-					break
-				}
-			}
-
-			if makeCopy {
-				imageCopierLogger := logger.With().
-					Str("source-image", srcRef.DockerReference().String()).
-					Str("target-image", targetImage).
-					Logger()
-
-				imageCopierContext := imageCopierLogger.WithContext(lctx)
-				// create an object responsible for the image copy
-				imageCopier := ImageCopier{
-					sourcePod:       pod,
-					sourceImageRef:  srcRef,
-					targetImageRef:  targetRef,
-					imagePullPolicy: container.ImagePullPolicy,
-					imageSwapper:    p,
-					context:         imageCopierContext,
-				}
-
-				// imageCopyPolicy
-				switch p.imageCopyPolicy {
-				case types.ImageCopyPolicyDelayed:
-					p.copier.Submit(imageCopier.start)
-				case types.ImageCopyPolicyImmediate:
-					p.copier.SubmitAndWait(imageCopier.withDeadline().start)
-				case types.ImageCopyPolicyForce:
-					imageCopier.withDeadline().start()
-				case types.ImageCopyPolicyNone:
-					// do not copy image
-				default:
-					panic("unknown imageCopyPolicy")
-				}
+			if p.skipCopy(srcRef) {
+				log.Ctx(lctx).Debug().Str("registry", reference.Domain(srcRef.DockerReference())).Msg("skip copy due to source registry being in imageCopySkipRegistries")
+			} else {
+				p.copyImage(lctx, pod, container, srcRef, targetRef)
 			}
 
 			// imageSwapPolicy
@@ -294,6 +276,50 @@ func (p *ImageSwapper) Mutate(ctx context.Context, ar *kwhmodel.AdmissionReview,
 	}
 
 	return &kwhmutating.MutatorResult{MutatedObject: pod}, nil
+}
+
+// skipCopy returns true if the source registry of the image is listed in imageCopySkipRegistries
+func (p *ImageSwapper) skipCopy(srcRef ctypes.ImageReference) bool {
+	domain := reference.Domain(srcRef.DockerReference())
+	for _, registry := range p.imageCopySkipRegistries {
+		if strings.EqualFold(domain, registry) {
+			return true
+		}
+	}
+	return false
+}
+
+// copyImage copies the image to the target registry according to imageCopyPolicy
+func (p *ImageSwapper) copyImage(lctx context.Context, pod *corev1.Pod, container corev1.Container, srcRef, targetRef ctypes.ImageReference) {
+	imageCopierLogger := log.Ctx(lctx).With().
+		Str("source-image", srcRef.DockerReference().String()).
+		Str("target-image", targetRef.DockerReference().String()).
+		Logger()
+
+	imageCopierContext := imageCopierLogger.WithContext(lctx)
+	// create an object responsible for the image copy
+	imageCopier := ImageCopier{
+		sourcePod:       pod,
+		sourceImageRef:  srcRef,
+		targetImageRef:  targetRef,
+		imagePullPolicy: container.ImagePullPolicy,
+		imageSwapper:    p,
+		context:         imageCopierContext,
+	}
+
+	// imageCopyPolicy
+	switch p.imageCopyPolicy {
+	case types.ImageCopyPolicyDelayed:
+		p.copier.Submit(imageCopier.start)
+	case types.ImageCopyPolicyImmediate:
+		p.copier.SubmitAndWait(imageCopier.withDeadline().start)
+	case types.ImageCopyPolicyForce:
+		imageCopier.withDeadline().start()
+	case types.ImageCopyPolicyNone:
+		// do not copy image
+	default:
+		panic("unknown imageCopyPolicy")
+	}
 }
 
 // filterMatch returns true if one of the filters matches the context

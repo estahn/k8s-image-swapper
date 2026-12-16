@@ -427,25 +427,10 @@ func TestImageSwapper_GAR_Mutate(t *testing.T) {
 	assert.Equal(t, uint64(4), copier.SubmittedTasks())
 }
 
-func TestImageSwapper_skipRegistryGcrIo_Mutate(t *testing.T) {
-	registryClient, _ := registry.NewMockGARClient(nil, "us-central1-docker.pkg.dev/gcp-project-123/main")
-
-	admissionReview, _ := readAdmissionReviewFromFile("admissionreview-simple.json")
-	admissionReviewModel := model.NewAdmissionReviewV1(admissionReview)
-
-	copier := pond.New(1, 1)
-	wh, err := NewImageSwapperWebhookWithOpts(
-		registryClient,
-		Copier(copier),
-		ImageSwapPolicy(types.ImageSwapPolicyAlways),
-		ImageCopySkipRegistries([]string{"k8s.gcr.io"}),
-	)
-
-	assert.NoError(t, err, "NewImageSwapperWebhookWithOpts executed without errors")
-
-	resp, err := wh.Review(context.TODO(), admissionReviewModel)
-
-	// container with name "skip-test-gar" should be skipped, hence there is no "replace" operation for it
+// TestImageSwapper_ImageCopySkipRegistries_Mutate tests that images from registries in
+// imageCopySkipRegistries are swapped but not copied, e.g. when a pull through cache serves them
+func TestImageSwapper_ImageCopySkipRegistries_Mutate(t *testing.T) {
+	// all images are swapped, whether they are copied or not
 	expected := `[
 		{"op":"replace","path":"/spec/initContainers/0/image","value":"us-central1-docker.pkg.dev/gcp-project-123/main/docker.io/library/init-container:latest"},
 		{"op":"replace","path":"/spec/containers/0/image","value":"us-central1-docker.pkg.dev/gcp-project-123/main/docker.io/library/nginx:latest"},
@@ -453,46 +438,53 @@ func TestImageSwapper_skipRegistryGcrIo_Mutate(t *testing.T) {
 		{"op":"replace","path":"/spec/containers/2/image","value":"us-central1-docker.pkg.dev/gcp-project-123/main/123456789.dkr.ecr.ap-southeast-2.amazonaws.com/k8s.gcr.io/ingress-nginx/controller@sha256:9bba603b99bf25f6d117cf1235b6598c16033ad027b143c90fa5b3cc583c5713"}
 	]`
 
-	assert.JSONEq(t, expected, string(resp.(*model.MutatingAdmissionResponse).JSONPatchPatch))
-	assert.Nil(t, resp.(*model.MutatingAdmissionResponse).Warnings)
-	assert.NoError(t, err, "Webhook executed without errors")
+	tests := []struct {
+		name           string
+		skipRegistries []string
+		expCopies      uint64
+	}{
+		{name: "no registries skipped", skipRegistries: nil, expCopies: 4},
+		{name: "skip k8s.gcr.io", skipRegistries: []string{"k8s.gcr.io"}, expCopies: 3},
+		{name: "skip docker.io", skipRegistries: []string{"docker.io"}, expCopies: 2},
+		{name: "skip Docker Hub by its registry-1.docker.io alias", skipRegistries: []string{"registry-1.docker.io"}, expCopies: 2},
+		{name: "matching ignores case", skipRegistries: []string{"K8S.GCR.IO"}, expCopies: 3},
+		{name: "skip several registries", skipRegistries: []string{"docker.io", "k8s.gcr.io"}, expCopies: 1},
+		{name: "repository paths do not match", skipRegistries: []string{"k8s.gcr.io/ingress-nginx"}, expCopies: 4},
+	}
 
-	// check the amount of submitted tasks for the copier
-	assert.Equal(t, uint64(3), copier.SubmittedTasks())
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			registryClient, _ := registry.NewMockGARClient(nil, "us-central1-docker.pkg.dev/gcp-project-123/main")
+
+			admissionReview, _ := readAdmissionReviewFromFile("admissionreview-simple.json")
+			admissionReviewModel := model.NewAdmissionReviewV1(admissionReview)
+
+			copier := pond.New(1, 1)
+			wh, err := NewImageSwapperWebhookWithOpts(
+				registryClient,
+				Copier(copier),
+				ImageSwapPolicy(types.ImageSwapPolicyAlways),
+				ImageCopySkipRegistries(test.skipRegistries),
+			)
+			assert.NoError(t, err, "NewImageSwapperWebhookWithOpts executed without errors")
+
+			resp, err := wh.Review(context.TODO(), admissionReviewModel)
+			assert.NoError(t, err, "Webhook executed without errors")
+
+			assertPatchOpsMatch(t, expected, resp.(*model.MutatingAdmissionResponse).JSONPatchPatch)
+			assert.Nil(t, resp.(*model.MutatingAdmissionResponse).Warnings)
+
+			assert.Equal(t, test.expCopies, copier.SubmittedTasks())
+		})
+	}
 }
 
-func TestImageSwapper_skipRegistryDockerIo_Mutate(t *testing.T) {
-	registryClient, _ := registry.NewMockGARClient(nil, "us-central1-docker.pkg.dev/gcp-project-123/main")
-
-	admissionReview, _ := readAdmissionReviewFromFile("admissionreview-simple.json")
-	admissionReviewModel := model.NewAdmissionReviewV1(admissionReview)
-
-	copier := pond.New(1, 1)
-	wh, err := NewImageSwapperWebhookWithOpts(
-		registryClient,
-		Copier(copier),
-		ImageSwapPolicy(types.ImageSwapPolicyAlways),
-		ImageCopySkipRegistries([]string{"docker.io"}),
+func TestNormalizeRegistries(t *testing.T) {
+	assert.Equal(t,
+		[]string{"docker.io", "docker.io", "quay.io", "registry.k8s.io"},
+		normalizeRegistries([]string{"index.docker.io", "registry-1.docker.io", " Quay.io ", "registry.k8s.io/", ""}),
 	)
-
-	assert.NoError(t, err, "NewImageSwapperWebhookWithOpts executed without errors")
-
-	resp, err := wh.Review(context.TODO(), admissionReviewModel)
-
-	// container with name "skip-test-gar" should be skipped, hence there is no "replace" operation for it
-	expected := `[
-		{"op":"replace","path":"/spec/initContainers/0/image","value":"us-central1-docker.pkg.dev/gcp-project-123/main/docker.io/library/init-container:latest"},
-		{"op":"replace","path":"/spec/containers/0/image","value":"us-central1-docker.pkg.dev/gcp-project-123/main/docker.io/library/nginx:latest"},
-		{"op":"replace","path":"/spec/containers/1/image","value":"us-central1-docker.pkg.dev/gcp-project-123/main/k8s.gcr.io/ingress-nginx/controller@sha256:9bba603b99bf25f6d117cf1235b6598c16033ad027b143c90fa5b3cc583c5713"},
-		{"op":"replace","path":"/spec/containers/2/image","value":"us-central1-docker.pkg.dev/gcp-project-123/main/123456789.dkr.ecr.ap-southeast-2.amazonaws.com/k8s.gcr.io/ingress-nginx/controller@sha256:9bba603b99bf25f6d117cf1235b6598c16033ad027b143c90fa5b3cc583c5713"}
-	]`
-
-	assert.JSONEq(t, expected, string(resp.(*model.MutatingAdmissionResponse).JSONPatchPatch))
-	assert.Nil(t, resp.(*model.MutatingAdmissionResponse).Warnings)
-	assert.NoError(t, err, "Webhook executed without errors")
-
-	// check the amount of submitted tasks for the copier
-	assert.Equal(t, uint64(2), copier.SubmittedTasks())
+	assert.Empty(t, normalizeRegistries(nil))
 }
 
 // assertPatchOpsMatch compares two JSON patches ignoring operation order.
