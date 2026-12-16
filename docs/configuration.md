@@ -48,6 +48,31 @@ The option `imageCopyDeadline` (default: `8s`) defines the duration after which 
 
 This option only applies for `immediate` and `force` image copy strategies.
 
+## ImageRefreshInterval
+
+An image given by tag, such as `nginx:latest`, can move on in its source registry after it has been copied.
+k8s-image-swapper finds out by comparing the digest of the source image with the digest of its copy.
+It asks both registries with a `HEAD` request, which Docker Hub
+[doesn't count as a pull](https://docs.docker.com/docker-hub/usage/pulls/), and copies the image again only when the digests differ.
+
+* Containers with `imagePullPolicy: Always` are compared on every pod admission.
+  Kubernetes sets `Always` for images tagged `latest` or without a tag when no pull policy is given.
+* Other containers are compared at most once per `imageRefreshInterval` (default: `0s`, off) for each image.
+* Images given by digest never change, so they are never compared.
+
+If a digest can't be read, the image is copied as it was before digests were compared.
+
+With `imageCopyArchitectures`, the copy has a digest of its own, so the source digest of the last copy is remembered instead.
+After a restart of k8s-image-swapper, each such image is copied once more before the remembered digest takes over.
+
+!!! example
+    ```yaml
+    imageRefreshInterval: 24h
+    ```
+
+The refresh keeps the target registry up to date. Whether a node pulls the new image still depends on the pod's `imagePullPolicy`:
+with `IfNotPresent`, a node that already has the tag keeps using the image it has.
+
 ## ImageCopySkipRegistries
 
 The option `imageCopySkipRegistries` (default: empty) lists source registries whose images are swapped but never copied.

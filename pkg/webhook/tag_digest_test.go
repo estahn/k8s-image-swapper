@@ -2,9 +2,11 @@ package webhook
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/opencontainers/go-digest"
 	kwhmodel "github.com/slok/kubewebhook/v2/pkg/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,6 +22,20 @@ import (
 type fakeRegistryClient struct {
 	existing map[string]bool
 	copies   []string
+
+	// digests holds the digest of each image by reference. ImageDigest fails
+	// for images without one and records every lookup in digestLookups.
+	digests       map[string]digest.Digest
+	digestLookups []string
+}
+
+func (f *fakeRegistryClient) ImageDigest(_ context.Context, ref ctypes.ImageReference, _ string) (digest.Digest, error) {
+	name := ref.DockerReference().String()
+	f.digestLookups = append(f.digestLookups, name)
+	if d, ok := f.digests[name]; ok {
+		return d, nil
+	}
+	return "", errors.New("no digest for " + name)
 }
 
 func (f *fakeRegistryClient) CreateRepository(context.Context, string) error { return nil }

@@ -61,6 +61,12 @@ type Config struct {
 	ImageCopyPolicy         string        `yaml:"imageCopyPolicy" validate:"oneof=delayed immediate force none"`
 	ImageCopyDeadline       time.Duration `yaml:"imageCopyDeadline"`
 	ImageCopySkipRegistries []string      `yaml:"imageCopySkipRegistries"`
+	// ImageRefreshInterval is how often an image given by tag, e.g. "latest",
+	// is checked for a newer version in its source registry once it has been
+	// copied. Zero turns the check off. Pods with imagePullPolicy Always are
+	// checked on every admission regardless.
+	ImageRefreshInterval time.Duration `yaml:"imageRefreshInterval"`
+
 	// ImageCopyArchitectures limits which Linux architectures of a
 	// multi-architecture image are copied, e.g. "amd64" or "arm/v7". Empty copies all.
 	ImageCopyArchitectures []string `yaml:"imageCopyArchitectures"`
