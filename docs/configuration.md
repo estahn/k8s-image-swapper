@@ -206,6 +206,10 @@ The TTL bounds how long pods can fail after an image is deleted, at the cost of 
 `selfHealing` (default: off) repairs pods that can't pull a swapped image because it is gone from the target registry,
 for example after a cleanup policy deleted it while k8s-image-swapper still had it cached.
 
+!!! note
+    Self-healing is off by default while it is new. It is planned to become the default once it has been confirmed working in real clusters.
+    If you try it, please share how it went in [issue #843](https://github.com/estahn/k8s-image-swapper/issues/843).
+
 When it is on, k8s-image-swapper watches all pods. If a container waits with `ErrImagePull` or `ImagePullBackOff`
 on an image in the target registry, k8s-image-swapper drops the image from its cache and copies it again from the original source,
 using the pod's image pull secrets. The kubelet keeps retrying the pull, so the pod starts on its next attempt without a restart.
