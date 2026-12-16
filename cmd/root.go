@@ -72,6 +72,10 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 			log.Err(err).Msg("invalid imageBackend setting")
 			os.Exit(1)
 		}
+		if cfg.DryRun {
+			log.Warn().Msg("dry-run is on: images are neither copied nor swapped, set dryRun: false to apply the changes")
+		}
+
 		log.Info().Str("imageBackend", cfg.ImageBackend).Strs("imageCopyArchitectures", cfg.ImageCopyArchitectures).Msg("image backend selected")
 
 		// Create registry clients for source registries
@@ -124,6 +128,7 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 			webhook.ImageReplicatedRegistries(cfg.ImageReplicatedRegistries),
 			webhook.ImageRefreshInterval(cfg.ImageRefreshInterval),
 			webhook.ImageCopySignatures(cfg.ImageCopySignatures),
+			webhook.DryRun(cfg.DryRun),
 		)
 		if err != nil {
 			log.Err(err).Msg("error creating webhook")
@@ -246,7 +251,8 @@ func init() {
 	rootCmd.Flags().StringVar(&cfg.ListenAddress, "listen-address", ":8443", "Address on which to expose the webhook")
 	rootCmd.Flags().StringVar(&cfg.TLSCertFile, "tls-cert-file", "", "File containing the TLS certificate")
 	rootCmd.Flags().StringVar(&cfg.TLSKeyFile, "tls-key-file", "", "File containing the TLS private key")
-	rootCmd.Flags().BoolVar(&cfg.DryRun, "dry-run", true, "If true, print the action taken without taking it")
+	rootCmd.Flags().Bool("dry-run", false, "If true, log the copies and swaps without making them (overrides dryRun in the config file)")
+	_ = viper.BindPFlag("DryRun", rootCmd.Flags().Lookup("dry-run"))
 }
 
 // initConfig reads in config file and ENV variables if set.

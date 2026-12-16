@@ -124,6 +124,14 @@ func ImageCopySignatures(copySignatures bool) Option {
 	}
 }
 
+// DryRun makes the webhook only log the copies and swaps it would make: no
+// repository is created, no image is copied and the pod is left unchanged.
+func DryRun(dryRun bool) Option {
+	return func(swapper *ImageSwapper) {
+		swapper.dryRun = dryRun
+	}
+}
+
 // Copier allows to pass the copier option
 func Copier(pool *pond.WorkerPool) Option {
 	return func(swapper *ImageSwapper) {
@@ -156,6 +164,9 @@ type ImageSwapper struct {
 	// copySignatures copies the cosign signatures, attestations and SBOMs of
 	// an image along with it.
 	copySignatures bool
+
+	// dryRun logs the copies and swaps without making them.
+	dryRun bool
 
 	// refresh decides when a copied image given by tag is checked for a newer
 	// version in its source registry.
@@ -326,6 +337,12 @@ func (p *ImageSwapper) Mutate(ctx context.Context, ar *kwhmodel.AdmissionReview,
 				log.Ctx(lctx).Debug().Str("registry", reference.Domain(srcRef.DockerReference())).Msg("skip copy due to source registry being in imageReplicatedRegistries")
 			} else if p.skipCopy(srcRef) {
 				log.Ctx(lctx).Debug().Str("registry", reference.Domain(srcRef.DockerReference())).Msg("skip copy due to source registry being in imageCopySkipRegistries")
+			} else if p.dryRun {
+				log.Ctx(lctx).Info().
+					Str("source-image", srcRef.DockerReference().String()).
+					Str("target-image", targetRef.DockerReference().String()).
+					Str("imageCopyPolicy", p.imageCopyPolicy.String()).
+					Msg("dry-run: would copy image")
 			} else {
 				p.copyImage(lctx, pod, container, srcRef, targetRef, targetTagRef)
 			}
@@ -333,12 +350,10 @@ func (p *ImageSwapper) Mutate(ctx context.Context, ar *kwhmodel.AdmissionReview,
 			// imageSwapPolicy
 			switch p.imageSwapPolicy {
 			case types.ImageSwapPolicyAlways:
-				log.Ctx(lctx).Debug().Str("image", targetImage).Msg("set new container image")
-				containers[i].Image = targetImage
+				p.swapImage(lctx, &containers[i], targetImage)
 			case types.ImageSwapPolicyExists:
 				if p.registryClient.ImageExists(lctx, targetRef) {
-					log.Ctx(lctx).Debug().Str("image", targetImage).Msg("set new container image")
-					containers[i].Image = targetImage
+					p.swapImage(lctx, &containers[i], targetImage)
 				} else {
 					log.Ctx(lctx).Debug().Str("image", targetImage).Msg("container image not found in target registry, not swapping")
 				}
@@ -349,6 +364,16 @@ func (p *ImageSwapper) Mutate(ctx context.Context, ar *kwhmodel.AdmissionReview,
 	}
 
 	return &kwhmutating.MutatorResult{MutatedObject: pod}, nil
+}
+
+// swapImage points the container at targetImage, or only logs it in dry-run mode.
+func (p *ImageSwapper) swapImage(lctx context.Context, container *corev1.Container, targetImage string) {
+	if p.dryRun {
+		log.Ctx(lctx).Info().Str("container", container.Name).Str("image", container.Image).Str("target-image", targetImage).Msg("dry-run: would set new container image")
+		return
+	}
+	log.Ctx(lctx).Debug().Str("image", targetImage).Msg("set new container image")
+	container.Image = targetImage
 }
 
 // skipCopy returns true if the source registry of the image is listed in imageCopySkipRegistries

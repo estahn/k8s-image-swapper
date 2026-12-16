@@ -1,4 +1,4 @@
-dryRun: true
+dryRun: false
 
 logLevel: trace
 logFormat: console
