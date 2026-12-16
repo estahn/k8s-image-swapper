@@ -10,7 +10,7 @@ import (
 	"go.podman.io/image/v5/transports/alltransports"
 	ctypes "go.podman.io/image/v5/types"
 
-	"github.com/estahn/k8s-image-swapper/pkg/backend"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/backend"
 )
 
 // fakeBackend records the calls it receives and answers with fixed results.

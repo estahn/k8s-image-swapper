@@ -10,8 +10,8 @@ import (
 
 	artifactregistry "cloud.google.com/go/artifactregistry/apiv1"
 	"github.com/dgraph-io/ristretto"
-	"github.com/estahn/k8s-image-swapper/pkg/backend"
-	"github.com/estahn/k8s-image-swapper/pkg/config"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/backend"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
 	"github.com/go-co-op/gocron"
 	"go.podman.io/image/v5/docker/reference"
 	ctypes "go.podman.io/image/v5/types"

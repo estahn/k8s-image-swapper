@@ -13,7 +13,8 @@ import (
 var defaultCache = Cache{TTL: DefaultCacheTTL, Jitter: DefaultCacheJitter}
 
 var defaultTarget = Registry{
-	Type: "aws",
+	Type:             "aws",
+	CreateRepository: true,
 	AWS: AWS{
 		ECROptions: ECROptions{
 			ImageTagMutability: "MUTABLE",
@@ -42,7 +43,8 @@ func TestConfigParses(t *testing.T) {
 				Cache:        defaultCache,
 				ImageBackend: DefaultImageBackend,
 				Target: Registry{
-					Type: "aws",
+					Type:             "aws",
+					CreateRepository: true,
 					AWS: AWS{
 						ECROptions: ECROptions{
 							ImageTagMutability: "MUTABLE",
@@ -69,7 +71,8 @@ source:
 				Cache:        defaultCache,
 				ImageBackend: DefaultImageBackend,
 				Target: Registry{
-					Type: "aws",
+					Type:             "aws",
+					CreateRepository: true,
 					AWS: AWS{
 						ECROptions: ECROptions{
 							ImageTagMutability: "MUTABLE",
@@ -110,7 +113,8 @@ target:
 				Cache:        defaultCache,
 				ImageBackend: DefaultImageBackend,
 				Target: Registry{
-					Type: "aws",
+					Type:             "aws",
+					CreateRepository: true,
 					AWS: AWS{
 						AccountID: "123456789",
 						Region:    "ap-southeast-2",
@@ -156,7 +160,8 @@ source:
 				Cache:        defaultCache,
 				ImageBackend: DefaultImageBackend,
 				Target: Registry{
-					Type: "aws",
+					Type:             "aws",
+					CreateRepository: true,
 					AWS: AWS{
 						ECROptions: ECROptions{
 							ImageTagMutability: "MUTABLE",
@@ -232,7 +237,8 @@ target:
 				Cache:        defaultCache,
 				ImageBackend: DefaultImageBackend,
 				Target: Registry{
-					Type: "aws",
+					Type:             "aws",
+					CreateRepository: true,
 					AWS: AWS{
 						AccountID: "123456789",
 						Region:    "ap-southeast-2",
@@ -261,11 +267,38 @@ target:
 			},
 		},
 		{
+			name: "should disable repository creation",
+			cfg: `
+target:
+  createRepository: false
+`,
+			expCfg: Config{
+				Cache:        defaultCache,
+				ImageBackend: DefaultImageBackend,
+				Target: Registry{
+					Type:             "aws",
+					CreateRepository: false,
+					AWS: AWS{
+						ECROptions: ECROptions{
+							ImageTagMutability: "MUTABLE",
+							ImageScanningConfiguration: ImageScanningConfiguration{
+								ImageScanOnPush: true,
+							},
+							EncryptionConfiguration: EncryptionConfiguration{
+								EncryptionType: "AES256",
+							},
+						},
+					},
+				},
+			},
+		},
+		{
 			name: "should render skopeo image backend",
 			cfg:  `imageBackend: skopeo`,
 			expCfg: Config{
 				Target: Registry{
-					Type: "aws",
+					Type:             "aws",
+					CreateRepository: true,
 					AWS: AWS{
 						ECROptions: ECROptions{
 							ImageTagMutability: "MUTABLE",

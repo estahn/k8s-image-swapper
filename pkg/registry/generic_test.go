@@ -18,8 +18,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/estahn/k8s-image-swapper/pkg/backend"
-	"github.com/estahn/k8s-image-swapper/pkg/config"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/backend"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
 )
 
 func TestNewGenericClientCredentials(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.podman.io/image/v5/transports/alltransports"
 
-	"github.com/estahn/k8s-image-swapper/pkg/config"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
 )
 
 func newTestCache(t *testing.T) *ristretto.Cache {

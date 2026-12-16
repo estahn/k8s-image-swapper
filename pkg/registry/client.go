@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/estahn/k8s-image-swapper/pkg/backend"
-	"github.com/estahn/k8s-image-swapper/pkg/config"
-	"github.com/estahn/k8s-image-swapper/pkg/types"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/backend"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/types"
 
 	ctypes "go.podman.io/image/v5/types"
 )

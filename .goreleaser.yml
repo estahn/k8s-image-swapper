@@ -1,3 +1,5 @@
+version: 2
+
 env:
   - GO111MODULE=on
 
@@ -87,11 +89,26 @@ docker_manifests:
 release:
   prerelease: auto
 
+# Used for patch releases without docs/releases/vX.Y.Z.md. Releases with a
+# notes file pass it via --release-notes and skip this changelog.
 changelog:
+  use: github
+  sort: asc
   filters:
     exclude:
-      - '^docs:'
-      - '^chore:'
+      - '^(docs|chore|ci|test|style|refactor)(\(.+\))?!?:'
+  groups:
+    - title: Features
+      regexp: '^.*?feat(\(.+\))?!?:'
+      order: 0
+    - title: Bug fixes
+      regexp: '^.*?fix(\(.+\))?!?:'
+      order: 1
+    - title: Dependencies
+      regexp: '^.*?build(\(deps\))?!?:'
+      order: 2
+    - title: Other changes
+      order: 999
 
 archives:
-  - format: binary
+  - formats: [binary]

@@ -29,7 +29,7 @@ import (
 
 	"github.com/spf13/viper"
 
-	"github.com/estahn/k8s-image-swapper/pkg/types"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/types"
 )
 
 const DefaultImageCopyDeadline = 8 * time.Second
@@ -103,10 +103,11 @@ type Source struct {
 }
 
 type Registry struct {
-	Type    string  `yaml:"type"`
-	AWS     AWS     `yaml:"aws"`
-	GCP     GCP     `yaml:"gcp"`
-	Generic Generic `yaml:"generic"`
+	Type             string  `yaml:"type"`
+	CreateRepository bool    `yaml:"createRepository"`
+	AWS              AWS     `yaml:"aws"`
+	GCP              GCP     `yaml:"gcp"`
+	Generic          Generic `yaml:"generic"`
 }
 
 type AWS struct {
@@ -238,6 +239,7 @@ func CheckRegistryConfiguration(r Registry) error {
 // SetViperDefaults configures default values for config items that are not set.
 func SetViperDefaults(v *viper.Viper) {
 	v.SetDefault("Target.Type", "aws")
+	v.SetDefault("Target.CreateRepository", true)
 	v.SetDefault("Target.AWS.ECROptions.ImageScanningConfiguration.ImageScanOnPush", true)
 	v.SetDefault("Target.AWS.ECROptions.ImageTagMutability", "MUTABLE")
 	v.SetDefault("Target.AWS.ECROptions.EncryptionConfiguration.EncryptionType", "AES256")

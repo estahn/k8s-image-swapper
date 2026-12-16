@@ -1,32 +1,124 @@
 name: Release
+
+# Releases are cut from a vX.Y.Z tag and built by GoReleaser.
+#
+# - Push a tag, or run this workflow by hand with a version, to release.
+#   docs/releases/vX.Y.Z.md becomes the release notes. Minor and major
+#   releases must have that file; patch releases without one get
+#   GoReleaser's changelog.
+# - On the 1st of each month this workflow cuts the next patch release, but
+#   only if code, dependencies or the image changed since the last tag and
+#   no unreleased feature is waiting for a hand-written release.
+#
+# Publishing runs in the `release` environment, so nothing is tagged or
+# published until a maintainer approves the run.
 on:
-  workflow_dispatch:
-  # Release patches and secruity updates on a schedule
+  push:
+    tags: ["v*"]
   schedule:
     - cron: "0 0 1 * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. v2.1.0. Leave empty for the next patch release, if anything changed."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  release:
-    permissions:
-      contents: write
-      pull-requests: write
+  plan:
+    name: Plan release
     runs-on: ubuntu-latest
     outputs:
-      tag_name: ${{ steps.release-drafter.outputs.tag_name }}
+      tag: ${{ steps.plan.outputs.tag }}
+      sha: ${{ steps.plan.outputs.sha }}
+      create_tag: ${{ steps.plan.outputs.create_tag }}
+      notes: ${{ steps.plan.outputs.notes }}
     steps:
-      - id: release-drafter
-        uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          publish: true
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: .github/scripts/release-plan.sh
+
+  publish:
+    name: Publish ${{ needs.plan.outputs.tag }}
+    needs: plan
+    if: needs.plan.outputs.tag != ''
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write # create the tag and the release
+      packages: write # push images to ghcr.io
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      SHA: ${{ needs.plan.outputs.sha }}
+      NOTES: ${{ needs.plan.outputs.notes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Create tag
+        if: needs.plan.outputs.create_tag == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${SHA}"
+          git tag "${TAG}" "${SHA}"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libdevmapper-dev libbtrfs-dev
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: 'go.mod'
+          check-latest: true
+          cache: true
+
+      - name: Login to github registry
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Release arguments
+        id: args
+        run: |
+          args="release --clean"
+          if [ -n "${NOTES}" ]; then args="${args} --release-notes ${NOTES}"; fi
+          echo "args=${args}" >> "$GITHUB_OUTPUT"
+
+      - name: Run GoReleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: latest
+          args: ${{ steps.args.outputs.args }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  deploy:
-    needs: [release]
-    uses: ./.github/workflows/deploy.yml
-    secrets: inherit
-    permissions:
-      packages: write
-      contents: write
-    with:
-      forRef: ${{ needs.release.outputs.tag_name }}
+          GORELEASER_CURRENT_TAG: ${{ needs.plan.outputs.tag }}

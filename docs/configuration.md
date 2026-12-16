@@ -230,6 +230,35 @@ This section configures details about the image target.
 The option `target` allows to specify which type of registry you set as your target (AWS, GCP...).
 At the moment, `aws` and `gcp` are the only supported values.
 
+### Repository creation
+
+By default `k8s-image-swapper` creates a repository in the target registry before it copies an image there.
+Set `target.createRepository` to `false` to turn this off, for example to let
+[ECR repository creation templates](https://docs.aws.amazon.com/AmazonECR/latest/userguide/repository-creation-templates.html)
+create repositories on push, or to only allow pushes to repositories that already exist.
+
+!!! example
+    ```yaml
+    target:
+      type: aws
+      createRepository: false
+      aws:
+        accountId: 123456789
+        region: ap-southeast-2
+    ```
+
+When repository creation is off:
+
+* The target repository must already exist, or a creation template must match it, or the copy fails and is logged as an error.
+  With the `exists` image swap policy the pod keeps using the original image in that case.
+* The IAM role no longer needs `ecr:CreateRepository`, `ecr:SetRepositoryPolicy`, `ecr:PutLifecyclePolicy` or `ecr:TagResource`.
+  It still needs the permissions to check for images and push them.
+  If you rely on ECR creating repositories on push, check the AWS documentation for the permissions that requires.
+* `target.aws.ecrOptions` (tags, image tag mutability, scan on push, encryption, `accessPolicy` and `lifecyclePolicy`) is not applied.
+  Configure these in the creation template or on the existing repositories instead.
+
+The option has no effect for `gcp`, which never creates repositories.
+
 ### AWS
 
 The option `target.aws` holds details about the target registry storing the images.
