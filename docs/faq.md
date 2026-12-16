@@ -14,6 +14,12 @@ Not yet, they require a pod rotation.
 
 Please see [Configuration > ImageCopyPolicy](configuration.md#imagecopypolicy).
 
+### How are images with both a tag and a digest handled?
+
+An image such as `nginx:1.27@sha256:…` is pulled from the source by its digest and pushed to the target registry under its tag, keeping the digest.
+The pod is swapped to `<target>/docker.io/library/nginx:1.27@sha256:…`, so it still runs exactly that digest, and the image in the target registry stays tagged, which matters for cleanup rules that remove untagged images.
+Tags are mutable upstream: when a new digest of the same tag is copied, the tag moves to it, and the older digest stays in the target registry untagged.
+
 ### What level of registry outage does this handle?
 
 If the source image registry is not reachable it will replace the reference with the target registry reference.

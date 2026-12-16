@@ -16,6 +16,11 @@ type ImageCopier struct {
 	sourcePod      *corev1.Pod
 	sourceImageRef ctypes.ImageReference
 	targetImageRef ctypes.ImageReference
+	// targetTagRef is targetImageRef under the source's tag. It is set when
+	// the source is given by tag and digest, e.g. `image:tag@sha256:123...`.
+	// The image is then pushed to this tag rather than by digest alone, so it
+	// is not left untagged (and removed by untagged image lifecycle rules).
+	targetTagRef ctypes.ImageReference
 
 	imagePullPolicy corev1.PullPolicy
 	imageSwapper    *ImageSwapper
@@ -89,7 +94,13 @@ func (ic *ImageCopier) run(taskFunc func() error) error {
 func (ic *ImageCopier) taskCheckImage() error {
 	registryClient := ic.imageSwapper.registryClient
 
-	imageAlreadyExists := registryClient.ImageExists(ic.context, ic.targetImageRef) && ic.imagePullPolicy != corev1.PullAlways
+	imageAlreadyExists := registryClient.ImageExists(ic.context, ic.targetImageRef)
+	// An image copied before by digest alone has no tag yet: copy it again to
+	// add the tag. The layers are present, so only the manifest is pushed.
+	if imageAlreadyExists && ic.targetTagRef != nil {
+		imageAlreadyExists = registryClient.ImageExists(ic.context, ic.targetTagRef)
+	}
+	imageAlreadyExists = imageAlreadyExists && ic.imagePullPolicy != corev1.PullAlways
 
 	if err := ic.context.Err(); err != nil {
 		return err
@@ -139,5 +150,14 @@ func (ic *ImageCopier) taskCopyImage() error {
 	//
 	//	or transform registryClient creds into auth compatible form, e.g.
 	//	{"auths":{"aws_account_id.dkr.ecr.region.amazonaws.com":{"username":"AWS","password":"..."	}}}
-	return ic.imageSwapper.registryClient.CopyImage(ctx, ic.sourceImageRef, authFile.Name(), ic.targetImageRef, ic.imageSwapper.registryClient.Credentials())
+	return ic.imageSwapper.registryClient.CopyImage(ctx, ic.sourceImageRef, authFile.Name(), ic.destination(), ic.imageSwapper.registryClient.Credentials())
+}
+
+// destination is where the image is pushed: the tag when the source has one
+// besides its digest, otherwise the target image itself.
+func (ic *ImageCopier) destination() ctypes.ImageReference {
+	if ic.targetTagRef != nil {
+		return ic.targetTagRef
+	}
+	return ic.targetImageRef
 }
