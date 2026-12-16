@@ -241,6 +241,10 @@ func (p *ImageSwapper) Mutate(ctx context.Context, ar *kwhmodel.AdmissionReview,
 
 	lctx := logger.WithContext(context.Background())
 
+	// One line per admission request, so "is the webhook being called at all?"
+	// can be answered from the logs.
+	log.Ctx(lctx).Debug().Msg("received admission request")
+
 	containerSets := []*[]corev1.Container{&pod.Spec.Containers, &pod.Spec.InitContainers}
 	for _, containerSet := range containerSets {
 		containers := *containerSet

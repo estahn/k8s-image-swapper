@@ -47,6 +47,42 @@ is set to `Ignore`.
     Environments with strict compliance requirements (or air-gapped) may overwrite this with `Fail` to
     avoid falling back to the public images.
 
+### Why does the webhook never seem to be called?
+
+With `logLevel: debug`, every pod the API server sends to `k8s-image-swapper` logs
+`received admission request`. If new pods don't produce that line, the API server is not
+reaching the webhook. Because the default failure policy is `Ignore`, the API server then
+admits the pod unchanged and nothing appears in the `k8s-image-swapper` logs.
+
+Things to check:
+
+* **The API server can reach the pod on its container port (`8443`).**
+  On a private GKE cluster this needs a [firewall rule](getting-started.md#firewall).
+  On EKS the cluster security group must allow the control plane to reach the nodes on that port.
+* **Custom CNI on EKS (e.g. Calico instead of the AWS VPC CNI).** The EKS control plane cannot
+  reach pod IPs on an overlay network, so it cannot call an admission webhook served from a pod IP.
+  Run the webhook on the host network instead:
+
+    !!! example "Helm Chart"
+        ```yaml
+        hostNetwork: true
+        ```
+
+    With `hostNetwork: true` the container port is opened on the node, so two replicas
+    cannot share a node. See also the
+    [Kyverno notes on EKS](https://kyverno.io/docs/troubleshooting/#kyverno-fails-on-eks),
+    which apply to any admission webhook.
+* **The webhook selectors match the pod.** Check `webhook.namespaceSelector` and
+  `webhook.objectSelector` in the chart values, and the
+  `MutatingWebhookConfiguration` itself (`kubectl get mutatingwebhookconfiguration -o yaml`).
+* **The API server's own errors.** Temporarily setting `webhook.failurePolicy: Fail` makes
+  pod creation fail with the reason the webhook could not be called (TLS, timeout, connection refused)
+  instead of silently skipping it.
+
+If the webhook is called but images are not swapped, check that `config.dryRun` is `false`
+(the Helm chart defaults to `true`) and that your `source.filters` don't match the pod.
+A filter that evaluates to `true` skips the pod.
+
 ### Why are sidecar images not being replaced?
 
 A Kubernetes cluster can have multiple mutating webhooks.

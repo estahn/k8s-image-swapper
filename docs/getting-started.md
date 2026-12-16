@@ -339,6 +339,39 @@ For more details see https://cloud.google.com/kubernetes-engine/docs/how-to/priv
         eks.amazonaws.com/role-arn: ${oidc_image_swapper_role_arn}
     ```
 
+### Configuring k8s-image-swapper through the chart
+
+Everything under `config:` in the chart values is written, as is, into the
+configuration file that `k8s-image-swapper` reads (`/.k8s-image-swapper.yaml` in the
+container). Use the same keys as in [Configuration](configuration.md) and the
+[example file](https://github.com/estahn/k8s-image-swapper/blob/main/.k8s-image-swapper.yml),
+nested under `config:`:
+
+```yaml
+config:
+  dryRun: false
+  logLevel: debug
+  imageSwapPolicy: exists
+  imageCopyPolicy: delayed
+  source:
+    filters:
+      - jmespath: "obj.metadata.namespace == 'kube-system'"
+  target:
+    type: aws
+    aws:
+      accountId: "123456789012"
+      region: eu-west-1
+```
+
+!!! warning
+    The chart sets `config.dryRun: true` by default. In dry-run mode pods are processed
+    and logged, but images are neither copied nor swapped. Set `config.dryRun: false`
+    once you are happy with what the logs show.
+
+Settings outside `config:` (for example `hostNetwork`, `webhook.failurePolicy` or
+`serviceAccount`) configure the Kubernetes resources the chart creates, not
+`k8s-image-swapper` itself.
+
 ## Terraform
 
 Full example of helm chart deployment with AWS service account setup in Terraform.
