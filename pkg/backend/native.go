@@ -154,6 +154,9 @@ func (n *Native) Copy(ctx context.Context, src ctypes.ImageReference, srcCreds C
 		DestinationCtx:     n.systemContext(destCreds),
 		ImageListSelection: copy.CopyAllImages,
 		ReportWriter:       io.Discard,
+		// A digest pinned source is often pushed by tag; keep its digest so
+		// pods can pull the copy by that digest.
+		PreserveDigests: pinnedByDigest(src),
 	}
 
 	log.Ctx(ctx).Trace().

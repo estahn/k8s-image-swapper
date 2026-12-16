@@ -130,6 +130,16 @@ func TestSkopeoCopy(t *testing.T) {
 	assert.JSONEq(t, `{"auths":{"registry.example.com":{"auth":"QVdTOnRva2Vu"}}}`, readFile(t, filepath.Join(dir, "auth-1")))
 	assert.Empty(t, tempAuthFiles(t), "the temporary auth file is removed")
 
+	// A source pinned by digest keeps its digest when pushed to a tag.
+	digest := "sha256:5806aac0c6e4d04aeeb385a218cfeaeb4daaab9bfbc2b41f908788eb5b3d2909"
+	bin, dir = fakeSkopeo(t, "0")
+	require.NoError(t, (&Skopeo{Binary: bin}).Copy(context.Background(), mustRef(t, "docker.io/library/nginx@"+digest), Credentials{}, dest, Credentials{}))
+	assert.Equal(t, []string{
+		"--override-os", "linux", "copy", "--multi-arch", "all", "--retry-times", "3", "--preserve-digests",
+		"docker://docker.io/library/nginx@" + digest, "docker://registry.example.com/docker.io/library/nginx:latest",
+		"--src-no-creds", "--dest-no-creds",
+	}, readArgs(t, dir))
+
 	bin, _ = fakeSkopeo(t, "1")
 	err := (&Skopeo{Binary: bin}).Copy(context.Background(), src, Credentials{AuthFile: "/a"}, dest, Credentials{Creds: "AWS:token"})
 	require.Error(t, err)

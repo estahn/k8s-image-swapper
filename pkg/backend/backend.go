@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 
+	"go.podman.io/image/v5/docker/reference"
 	ctypes "go.podman.io/image/v5/types"
 )
 
@@ -27,6 +28,8 @@ type Backend interface {
 	// or repository is not an error.
 	Exists(ctx context.Context, ref ctypes.ImageReference, creds Credentials) (bool, error)
 	// Copy copies the image, all architectures included, from src to dest.
+	// When src is pinned by digest the copy keeps that digest, or fails, so
+	// dest can be pushed by tag and still be pulled by the same digest.
 	Copy(ctx context.Context, src ctypes.ImageReference, srcCreds Credentials, dest ctypes.ImageReference, destCreds Credentials) error
 }
 
@@ -35,6 +38,12 @@ const (
 	NameSkopeo = "skopeo"
 	NameNative = "native"
 )
+
+// pinnedByDigest reports whether ref names its image by digest.
+func pinnedByDigest(ref ctypes.ImageReference) bool {
+	_, ok := ref.DockerReference().(reference.Canonical)
+	return ok
+}
 
 // New returns the backend with the given name.
 func New(name string) (Backend, error) {

@@ -17,6 +17,7 @@ import (
 	kwhmodel "github.com/slok/kubewebhook/v2/pkg/model"
 	"github.com/slok/kubewebhook/v2/pkg/webhook"
 	kwhmutating "github.com/slok/kubewebhook/v2/pkg/webhook/mutating"
+	"go.podman.io/image/v5/docker"
 	"go.podman.io/image/v5/docker/reference"
 	"go.podman.io/image/v5/transports/alltransports"
 	ctypes "go.podman.io/image/v5/types"
@@ -184,24 +185,27 @@ func NewImageSwapperWebhook(registryClient registry.Client, imagePullSecretProvi
 	return kwhmutating.NewWebhook(mcfg)
 }
 
-// imageNamesWithDigestOrTag strips the tag from ambiguous image references that have a digest as well (e.g. `image:tag@sha256:123...`).
+// imageNamesWithDigestOrTag strips the tag from ambiguous image references that have a digest as well (e.g. `image:tag@sha256:123...`)
+// and returns the stripped tag, or "" when nothing was stripped.
 // Such image references are supported by docker but, due to their ambiguity,
 // explicitly not by containers/image.
-func imageNamesWithDigestOrTag(imageName string) (string, error) {
+func imageNamesWithDigestOrTag(imageName string) (string, string, error) {
 	ref, err := reference.ParseNormalizedNamed(imageName)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	_, isTagged := ref.(reference.NamedTagged)
+	nameAndTag, isTagged := ref.(reference.NamedTagged)
 	canonical, isDigested := ref.(reference.Canonical)
+	tag := ""
 	if isTagged && isDigested {
+		tag = nameAndTag.Tag()
 		canonical, err = reference.WithDigest(reference.TrimNamed(ref), canonical.Digest())
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		imageName = canonical.String()
 	}
-	return imageName, nil
+	return imageName, tag, nil
 }
 
 // Mutate replaces the image ref. Satisfies mutating.Mutator interface.
@@ -224,7 +228,7 @@ func (p *ImageSwapper) Mutate(ctx context.Context, ar *kwhmodel.AdmissionReview,
 	for _, containerSet := range containerSets {
 		containers := *containerSet
 		for i, container := range containers {
-			normalizedName, err := imageNamesWithDigestOrTag(container.Image)
+			normalizedName, tag, err := imageNamesWithDigestOrTag(container.Image)
 			if err != nil {
 				log.Ctx(lctx).Warn().Msgf("unable to normalize source name %s: %v", container.Image, err)
 				continue
@@ -251,10 +255,21 @@ func (p *ImageSwapper) Mutate(ctx context.Context, ar *kwhmodel.AdmissionReview,
 			targetRef := p.targetRef(srcRef)
 			targetImage := targetRef.DockerReference().String()
 
+			// An image given by tag and digest is copied to the tag, so it is
+			// not left untagged in the target registry, and keeps its tag in the pod.
+			var targetTagRef ctypes.ImageReference
+			if tag != "" {
+				targetTagRef, targetImage, err = withTag(targetRef, tag)
+				if err != nil {
+					log.Ctx(lctx).Warn().Msgf("invalid target tag %s for %s: %v", tag, targetImage, err)
+					continue
+				}
+			}
+
 			if p.skipCopy(srcRef) {
 				log.Ctx(lctx).Debug().Str("registry", reference.Domain(srcRef.DockerReference())).Msg("skip copy due to source registry being in imageCopySkipRegistries")
 			} else {
-				p.copyImage(lctx, pod, container, srcRef, targetRef)
+				p.copyImage(lctx, pod, container, srcRef, targetRef, targetTagRef)
 			}
 
 			// imageSwapPolicy
@@ -290,7 +305,8 @@ func (p *ImageSwapper) skipCopy(srcRef ctypes.ImageReference) bool {
 }
 
 // copyImage copies the image to the target registry according to imageCopyPolicy
-func (p *ImageSwapper) copyImage(lctx context.Context, pod *corev1.Pod, container corev1.Container, srcRef, targetRef ctypes.ImageReference) {
+// targetTagRef is nil unless the image is given by tag and digest.
+func (p *ImageSwapper) copyImage(lctx context.Context, pod *corev1.Pod, container corev1.Container, srcRef, targetRef, targetTagRef ctypes.ImageReference) {
 	imageCopierLogger := log.Ctx(lctx).With().
 		Str("source-image", srcRef.DockerReference().String()).
 		Str("target-image", targetRef.DockerReference().String()).
@@ -302,6 +318,7 @@ func (p *ImageSwapper) copyImage(lctx context.Context, pod *corev1.Pod, containe
 		sourcePod:       pod,
 		sourceImageRef:  srcRef,
 		targetImageRef:  targetRef,
+		targetTagRef:    targetTagRef,
 		imagePullPolicy: container.ImagePullPolicy,
 		imageSwapper:    p,
 		context:         imageCopierContext,
@@ -372,6 +389,32 @@ func (p *ImageSwapper) targetRef(srcRef ctypes.ImageReference) ctypes.ImageRefer
 	}
 
 	return ref
+}
+
+// withTag returns the digest pinned ref under tag, for pushing, and the image
+// name with both tag and digest, e.g. `image:tag@sha256:123...`, for the pod.
+func withTag(digestRef ctypes.ImageReference, tag string) (ctypes.ImageReference, string, error) {
+	canonical, ok := digestRef.DockerReference().(reference.Canonical)
+	if !ok {
+		return nil, "", fmt.Errorf("%s is not pinned by digest", digestRef.StringWithinTransport())
+	}
+
+	tagged, err := reference.WithTag(reference.TrimNamed(canonical), tag)
+	if err != nil {
+		return nil, "", err
+	}
+
+	tagRef, err := docker.NewReference(tagged)
+	if err != nil {
+		return nil, "", err
+	}
+
+	image, err := reference.WithDigest(tagged, canonical.Digest())
+	if err != nil {
+		return nil, "", err
+	}
+
+	return tagRef, image.String(), nil
 }
 
 // FilterContext is being used by JMESPath to search and match

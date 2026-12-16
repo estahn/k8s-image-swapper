@@ -132,9 +132,14 @@ func (s *Skopeo) Copy(ctx context.Context, src ctypes.ImageReference, srcCreds C
 		"copy",
 		"--multi-arch", "all",
 		"--retry-times", "3",
-		"docker://" + src.DockerReference().String(),
-		"docker://" + dest.DockerReference().String(),
 	}
+	if pinnedByDigest(src) {
+		args = append(args, "--preserve-digests")
+	}
+	args = append(args,
+		"docker://"+src.DockerReference().String(),
+		"docker://"+dest.DockerReference().String(),
+	)
 	args = append(args, srcArgs...)
 	args = append(args, destArgs...)
 

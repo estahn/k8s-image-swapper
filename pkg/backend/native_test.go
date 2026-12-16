@@ -214,3 +214,22 @@ func TestNew(t *testing.T) {
 	_, err = New("docker")
 	require.Error(t, err)
 }
+
+// TestNativeCopyDigestToTag copies an image pinned by digest to a tag, which
+// is how an image given as `image:tag@digest` is copied, and checks that the
+// tag is set and the digest kept.
+func TestNativeCopyDigestToTag(t *testing.T) {
+	certDir := t.TempDir()
+	src := startRegistry(t, certDir)
+	dst := startRegistry(t, certDir)
+	want := src.pushIndex(t, "library/app:1.0")
+	n := newTestNative(certDir)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	srcRef := mustRef(t, src.host+"/library/app@"+want.String())
+	dstRef := mustRef(t, dst.host+"/docker.io/library/app:1.0")
+
+	require.NoError(t, n.Copy(ctx, srcRef, Credentials{}, dstRef, Credentials{}))
+	assert.Equal(t, want, dst.digest(t, "docker.io/library/app:1.0"))
+}
