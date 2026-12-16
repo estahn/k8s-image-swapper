@@ -71,6 +71,11 @@ type Config struct {
 	// multi-architecture image are copied, e.g. "amd64" or "arm/v7". Empty copies all.
 	ImageCopyArchitectures []string `yaml:"imageCopyArchitectures"`
 
+	// ImageCopySignatures also copies the cosign signatures, attestations and
+	// SBOMs stored next to an image (the sha256-<digest>.sig, .att and .sbom
+	// tags), so policy engines such as Kyverno can verify the copy.
+	ImageCopySignatures bool `yaml:"imageCopySignatures"`
+
 	Cache Cache `yaml:"cache"`
 
 	// ImageBackend selects how images are inspected and copied: "skopeo" runs

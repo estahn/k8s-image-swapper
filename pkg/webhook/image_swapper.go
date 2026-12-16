@@ -106,6 +106,14 @@ func ImageRefreshInterval(interval time.Duration) Option {
 	}
 }
 
+// ImageCopySignatures allows to pass the imageCopySignatures option. The
+// cosign signatures, attestations and SBOMs of an image are copied with it.
+func ImageCopySignatures(copySignatures bool) Option {
+	return func(swapper *ImageSwapper) {
+		swapper.copySignatures = copySignatures
+	}
+}
+
 // Copier allows to pass the copier option
 func Copier(pool *pond.WorkerPool) Option {
 	return func(swapper *ImageSwapper) {
@@ -131,6 +139,10 @@ type ImageSwapper struct {
 	createRepository bool
 
 	imageCopySkipRegistries []string
+
+	// copySignatures copies the cosign signatures, attestations and SBOMs of
+	// an image along with it.
+	copySignatures bool
 
 	// refresh decides when a copied image given by tag is checked for a newer
 	// version in its source registry.
