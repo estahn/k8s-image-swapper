@@ -30,11 +30,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/estahn/k8s-image-swapper/pkg/config"
-	"github.com/estahn/k8s-image-swapper/pkg/registry"
-	"github.com/estahn/k8s-image-swapper/pkg/secrets"
-	"github.com/estahn/k8s-image-swapper/pkg/types"
-	"github.com/estahn/k8s-image-swapper/pkg/webhook"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/registry"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/secrets"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/types"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/webhook"
 	homedir "github.com/mitchellh/go-homedir"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/rs/zerolog"
@@ -66,7 +66,7 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 		// Create registry clients for source registries
 		sourceRegistryClients := []registry.Client{}
 		for _, reg := range cfg.Source.Registries {
-			sourceRegistryClient, err := registry.NewClient(reg)
+			sourceRegistryClient, err := registry.NewClient(reg, cfg.Cache)
 			if err != nil {
 				log.Err(err).Msgf("error connecting to source registry at %s", reg.Domain())
 				os.Exit(1)
@@ -75,7 +75,7 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 		}
 
 		// Create a registry client for private target registry
-		targetRegistryClient, err := registry.NewClient(cfg.Target)
+		targetRegistryClient, err := registry.NewClient(cfg.Target, cfg.Cache)
 		if err != nil {
 			log.Err(err).Msgf("error connecting to target registry at %s", cfg.Target.Domain())
 			os.Exit(1)

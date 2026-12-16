@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/estahn/k8s-image-swapper/pkg/config"
-	"github.com/estahn/k8s-image-swapper/pkg/registry"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/registry"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"

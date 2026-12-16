@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"math/rand"
 	"os/exec"
 	"strings"
 	"time"
@@ -14,7 +13,7 @@ import (
 	"github.com/containers/image/v5/docker/reference"
 	ctypes "github.com/containers/image/v5/types"
 	"github.com/dgraph-io/ristretto"
-	"github.com/estahn/k8s-image-swapper/pkg/config"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
 	"github.com/go-co-op/gocron"
 	"google.golang.org/api/option"
 	"google.golang.org/api/transport"
@@ -25,14 +24,15 @@ import (
 type GARAPI interface{}
 
 type GARClient struct {
-	client    GARAPI
-	garDomain string
-	cache     *ristretto.Cache
-	scheduler *gocron.Scheduler
-	authToken []byte
+	client      GARAPI
+	garDomain   string
+	cache       *ristretto.Cache
+	scheduler   *gocron.Scheduler
+	authToken   []byte
+	cacheConfig config.Cache
 }
 
-func NewGARClient(clientConfig config.GCP) (*GARClient, error) {
+func NewGARClient(clientConfig config.GCP, cacheConfig config.Cache) (*GARClient, error) {
 	cache, err := ristretto.NewCache(&ristretto.Config{
 		NumCounters: 1e7,     // number of keys to track frequency of (10M).
 		MaxCost:     1 << 30, // maximum cost of cache (1GB).
@@ -46,10 +46,11 @@ func NewGARClient(clientConfig config.GCP) (*GARClient, error) {
 	scheduler.StartAsync()
 
 	client := &GARClient{
-		client:    nil,
-		garDomain: clientConfig.GarDomain(),
-		cache:     cache,
-		scheduler: scheduler,
+		client:      nil,
+		garDomain:   clientConfig.GarDomain(),
+		cache:       cache,
+		scheduler:   scheduler,
+		cacheConfig: cacheConfig,
 	}
 
 	if err := client.scheduleTokenRenewal(); err != nil {
@@ -132,9 +133,11 @@ func (e *GARClient) PutImage() error {
 
 func (e *GARClient) ImageExists(ctx context.Context, imageRef ctypes.ImageReference) bool {
 	ref := imageRef.DockerReference().String()
-	if _, found := e.cache.Get(ref); found {
-		log.Ctx(ctx).Trace().Str("ref", ref).Msg("found in cache")
-		return true
+	if e.cacheConfig.Enabled() {
+		if _, found := e.cache.Get(ref); found {
+			log.Ctx(ctx).Trace().Str("ref", ref).Msg("found in cache")
+			return true
+		}
 	}
 
 	app := "skopeo"
@@ -153,7 +156,9 @@ func (e *GARClient) ImageExists(ctx context.Context, imageRef ctypes.ImageRefere
 
 	log.Ctx(ctx).Trace().Str("ref", ref).Msg("found in target repository")
 
-	e.cache.SetWithTTL(ref, "", 1, 24*time.Hour+time.Duration(rand.Intn(180))*time.Minute)
+	if e.cacheConfig.Enabled() {
+		e.cache.SetWithTTL(ref, "", 1, e.cacheConfig.EntryTTL())
+	}
 
 	return true
 }

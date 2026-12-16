@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/estahn/k8s-image-swapper/pkg/config"
-	"github.com/estahn/k8s-image-swapper/pkg/types"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/types"
 
 	ctypes "github.com/containers/image/v5/types"
 )
@@ -37,8 +37,9 @@ type AuthConfig struct {
 	Auth string `json:"auth,omitempty"`
 }
 
-// NewClient returns a registry client ready for use without the need to specify an implementation
-func NewClient(r config.Registry) (Client, error) {
+// NewClient returns a registry client ready for use without the need to specify an implementation.
+// cache controls how long the existence of an image in the registry is remembered.
+func NewClient(r config.Registry, cache config.Cache) (Client, error) {
 	if err := config.CheckRegistryConfiguration(r); err != nil {
 		return nil, err
 	}
@@ -50,9 +51,9 @@ func NewClient(r config.Registry) (Client, error) {
 
 	switch registry {
 	case types.RegistryAWS:
-		return NewECRClient(r.AWS)
+		return NewECRClient(r.AWS, cache)
 	case types.RegistryGCP:
-		return NewGARClient(r.GCP)
+		return NewGARClient(r.GCP, cache)
 	default:
 		return nil, fmt.Errorf(`registry of type "%s" is not supported`, r.Type)
 	}

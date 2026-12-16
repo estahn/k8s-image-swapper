@@ -48,6 +48,36 @@ The option `imageCopyDeadline` (default: `8s`) defines the duration after which 
 
 This option only applies for `immediate` and `force` image copy strategies.
 
+## Cache
+
+k8s-image-swapper remembers that an image exists in the target registry so it doesn't have to ask the registry on every pod admission.
+If an image is removed from the target registry while it is still cached (for example by an ECR lifecycle policy or an Artifact Registry cleanup policy),
+k8s-image-swapper keeps swapping to the missing image and does not copy it again until the entry expires or the pod restarts.
+Pods then fail with `ImagePullBackOff`.
+
+* `cache.ttl` (default: `24h`): how long an image lookup is cached. Set to `0s` to disable the cache and check the registry on every admission.
+* `cache.jitter` (default: `3h`): the maximum random duration added to `cache.ttl` for each entry, so entries don't all expire at the same time.
+
+Each entry lives for `cache.ttl` plus a random duration between `0` and `cache.jitter`.
+
+If you use a cleanup policy on the target registry, lower `cache.ttl` or disable the cache.
+The TTL bounds how long pods can fail after an image is deleted, at the cost of more lookups against the target registry.
+
+!!! example
+    ```yaml
+    # Cache lookups for 1 hour, with up to 10 minutes of jitter
+    cache:
+      ttl: 1h
+      jitter: 10m
+    ```
+
+!!! example
+    ```yaml
+    # Disable the cache
+    cache:
+      ttl: 0s
+    ```
+
 
 ## Source
 

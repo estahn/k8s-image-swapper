@@ -1,0 +1,79 @@
+name: Image Scan
+
+# Builds the container image from this commit and scans it with Grype.
+# Runs only when something that ends up in the image changes, plus a daily
+# run on main so new CVEs in the base image or Go deps are caught between
+# code changes (and before the monthly release, which ships main as-is).
+on:
+  pull_request:
+    paths:
+      - 'Dockerfile'
+      - '**.go'
+      - 'go.mod'
+      - 'go.sum'
+      - '.goreleaser.yml'
+      - '.github/workflows/image-scan.yml'
+  push:
+    branches:
+      - main
+      - 'releases/*'
+    paths:
+      - 'Dockerfile'
+      - '**.go'
+      - 'go.mod'
+      - 'go.sum'
+      - '.goreleaser.yml'
+      - '.github/workflows/image-scan.yml'
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image-scan:
+    name: Image Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      with:
+        go-version-file: 'go.mod'
+        check-latest: true
+        cache: true
+
+    # Same build settings as .goreleaser.yml, linux/amd64 only.
+    - name: Build binary
+      env:
+        CGO_ENABLED: '0'
+        GOOS: linux
+        GOARCH: amd64
+      run: go build -trimpath -ldflags "-s -w" -o k8s-image-swapper .
+
+    - name: Build image
+      run: docker build --pull -t k8s-image-swapper:scan .
+
+    - name: Scan image
+      uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7
+      id: scan
+      with:
+        image: "k8s-image-swapper:scan"
+        fail-build: false
+        cache-db: true
+
+    - name: Upload Anchore scan SARIF report
+      uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif }}

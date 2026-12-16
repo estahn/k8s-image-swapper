@@ -22,11 +22,8 @@ repos:
 #  hooks:
 #  - id: doctoc
 #    args: ['--title', '## Table of Contents']
-- repo:  https://github.com/golangci/golangci-lint
-  rev: v1.55.2
-  hooks:
-    - id: golangci-lint
-      args: ['--timeout', '5m']
+# golangci-lint runs in the "Lint" job of the Test workflow (.github/workflows/test.yml),
+# which builds golangci-lint from source with the Go version from go.mod.
 - repo:  https://github.com/dnephin/pre-commit-golang
   rev: ac0f6582d2484b3aa90b05d568e70f9f3c1374c7 # v0.0.17
   hooks:

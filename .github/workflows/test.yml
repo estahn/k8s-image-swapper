@@ -10,6 +10,9 @@ on:
       - 'docs/**'
       - 'mkdocs.yml'
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.ref }}
   cancel-in-progress: true
@@ -25,19 +28,23 @@ jobs:
       run: sudo apt-get update && sudo apt-get install -y libdevmapper-dev libbtrfs-dev
 
     - name: Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
     - name: Set up Go
-      uses: actions/setup-go@v7
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
       with:
         go-version-file: 'go.mod'
         check-latest: true
         cache: true
 
     - name: golangci-lint
-      uses: golangci/golangci-lint-action@v9.3.0
+      uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
       with:
         version: latest
+        # Build golangci-lint from source with the Go toolchain set up above.
+        # Release binaries are built with an older Go and refuse to lint code
+        # that targets a newer Go version than their own.
+        install-mode: goinstall
         args: --timeout=5m
 
   test:
@@ -48,16 +55,16 @@ jobs:
       run: sudo apt-get update && sudo apt-get install -y libdevmapper-dev libbtrfs-dev
 
     - name: Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
     - name: Set up Go
-      uses: actions/setup-go@v7
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
       with:
         go-version-file: 'go.mod'
         check-latest: true
         cache: true
 
-    - uses: actions/cache@v6.1.0
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/go/pkg/mod              # Module download cache
@@ -71,69 +78,41 @@ jobs:
     - name: Test
       run: go test -coverprofile cover.out ./...
 
-    - uses: codecov/codecov-action@v7
+    - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
         file: ./cover.out # optional
         fail_ci_if_error: true
         verbose: true
 
-  image-scan:
-    name: Image Scan
+  test-awsmock:
+    name: Test (AWS mock)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      moto:
+        image: motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219
+        ports:
+          - 5000:5000
     steps:
-
     - name: Install dependencies
-      run: sudo apt-get update && sudo apt-get install -y libdevmapper-dev libbtrfs-dev
+      run: sudo apt-get update && sudo apt-get install -y libdevmapper-dev libbtrfs-dev skopeo
 
     - name: Checkout
-      uses: actions/checkout@v7
-
-    - name: Set up QEMU
-      uses: docker/setup-qemu-action@v4
-
-    - name: Set up Docker Buildx
-      id: buildx
-      uses: docker/setup-buildx-action@v3
-
-    - name: Unshallow
-      run: git fetch --prune --unshallow
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
     - name: Set up Go
-      uses: actions/setup-go@v7
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
       with:
         go-version-file: 'go.mod'
         check-latest: true
         cache: true
 
-    - uses: actions/cache@v6.1.0
-      with:
-        path: |
-          ~/go/pkg/mod              # Module download cache
-          ~/.cache/go-build         # Build cache (Linux)
-          ~/Library/Caches/go-build # Build cache (Mac)
-          '%LocalAppData%\go-build' # Build cache (Windows)
-        key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
-        restore-keys: |
-          ${{ runner.os }}-go-
+    - name: Wait for moto
+      run: |
+        for i in $(seq 1 30); do curl -sf http://127.0.0.1:5000/moto-api/ >/dev/null && exit 0; sleep 1; done
+        echo "moto did not become ready"; exit 1
 
-    - name: Run GoReleaser
-      uses: goreleaser/goreleaser-action@v7.2.1
-      with:
-        version: latest
-        args: release --clean --skip=validate,publish
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-    - name: Scan image
-      uses: anchore/scan-action@v7
-      id: scan
-      with:
-        image: "ghcr.io/estahn/k8s-image-swapper:latest"
-        fail-build: false
-        acs-report-enable: true
-
-    - name: Upload Anchore scan SARIF report
-      uses: github/codeql-action/upload-sarif@v4.37.7
-      with:
-        sarif_file: ${{ steps.scan.outputs.sarif }}
+    - name: Test
+      run: make test-awsmock

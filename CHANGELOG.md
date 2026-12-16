@@ -1,3 +1,9 @@
+# Changelog
+
+This file stops at 1.4.0. Later release notes are on the
+[GitHub releases page](https://github.com/estahn/k8s-image-swapper/releases),
+and from 2.0.0 on also in [docs/releases](docs/releases).
+
 ## [1.4.0](https://github.com/estahn/k8s-image-swapper/compare/v1.3.3...v1.4.0) (2023-01-01)
 
 

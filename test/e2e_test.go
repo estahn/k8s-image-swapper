@@ -5,6 +5,7 @@ package test
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"os"
@@ -14,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	awssdk "github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/ecr"
+	awssdk "github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/gruntwork-io/terratest/modules/aws"
 	"github.com/gruntwork-io/terratest/modules/helm"
 	"github.com/gruntwork-io/terratest/modules/k8s"
@@ -96,10 +97,10 @@ func TestHelmDeployment(t *testing.T) {
 	ecrClient := aws.NewECRClient(t, awsRegion)
 
 	defer test_structure.RunTestStage(t, "cleanup_aws", func() {
-		_, err := ecrClient.DeleteRepository(&ecr.DeleteRepositoryInput{
+		_, err := ecrClient.DeleteRepository(context.Background(), &ecr.DeleteRepositoryInput{
 			RepositoryName: awssdk.String(ecrRepository),
 			RegistryId:     awssdk.String(awsAccountID),
-			Force:          awssdk.Bool(true),
+			Force:          true,
 		})
 		require.NoError(t, err)
 	})
@@ -136,7 +137,7 @@ func TestHelmDeployment(t *testing.T) {
 		k8s.CreateNamespace(t, kubectlOptions, namespaceName)
 
 		// Setup permissions for kind to be able to pull from ECR
-		ecrAuthToken, _ := ecrClient.GetAuthorizationToken(&ecr.GetAuthorizationTokenInput{})
+		ecrAuthToken, _ := ecrClient.GetAuthorizationToken(context.Background(), &ecr.GetAuthorizationTokenInput{})
 		ecrDecodedAuthToken, _ := base64.StdEncoding.DecodeString(*ecrAuthToken.AuthorizationData[0].AuthorizationToken)
 		ecrUsernamePassword := bytes.Split(ecrDecodedAuthToken, []byte(":"))
 

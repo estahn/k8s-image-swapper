@@ -21,7 +21,7 @@ THE SOFTWARE.
 */
 package main
 
-import "github.com/estahn/k8s-image-swapper/cmd"
+import "github.com/estahn/k8s-image-swapper/v2/cmd"
 
 func main() {
 	cmd.Execute()

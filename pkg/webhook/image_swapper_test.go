@@ -7,17 +7,17 @@ import (
 	"testing"
 
 	"github.com/alitto/pond"
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/request"
-	"github.com/aws/aws-sdk-go/service/ecr"
-	"github.com/aws/aws-sdk-go/service/ecr/ecriface"
-	"github.com/estahn/k8s-image-swapper/pkg/config"
-	"github.com/estahn/k8s-image-swapper/pkg/registry"
-	"github.com/estahn/k8s-image-swapper/pkg/secrets"
-	"github.com/estahn/k8s-image-swapper/pkg/types"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ecr"
+	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/registry"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/secrets"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/types"
 	"github.com/slok/kubewebhook/v2/pkg/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -194,10 +194,10 @@ func TestFilterMatch(t *testing.T) {
 
 type mockECRClient struct {
 	mock.Mock
-	ecriface.ECRAPI
+	registry.ECRAPI
 }
 
-func (m *mockECRClient) CreateRepositoryWithContext(ctx context.Context, createRepositoryInput *ecr.CreateRepositoryInput, opts ...request.Option) (*ecr.CreateRepositoryOutput, error) {
+func (m *mockECRClient) CreateRepository(ctx context.Context, createRepositoryInput *ecr.CreateRepositoryInput, opts ...func(*ecr.Options)) (*ecr.CreateRepositoryOutput, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -239,19 +239,19 @@ func TestImageSwapper_Mutate(t *testing.T) {
 
 	for _, expectedRepository := range expectedRepositories {
 		ecrClient.On(
-			"CreateRepositoryWithContext",
+			"CreateRepository",
 			mock.AnythingOfType("*context.valueCtx"),
 			&ecr.CreateRepositoryInput{
-				ImageScanningConfiguration: &ecr.ImageScanningConfiguration{
-					ScanOnPush: aws.Bool(true),
+				ImageScanningConfiguration: &ecrtypes.ImageScanningConfiguration{
+					ScanOnPush: true,
 				},
-				EncryptionConfiguration: &ecr.EncryptionConfiguration{
-					EncryptionType: aws.String("AES256"),
+				EncryptionConfiguration: &ecrtypes.EncryptionConfiguration{
+					EncryptionType: ecrtypes.EncryptionTypeAes256,
 				},
-				ImageTagMutability: aws.String("MUTABLE"),
+				ImageTagMutability: ecrtypes.ImageTagMutabilityMutable,
 				RepositoryName:     aws.String(expectedRepository),
 				RegistryId:         aws.String("123456789"),
-				Tags: []*ecr.Tag{
+				Tags: []ecrtypes.Tag{
 					{
 						Key:   aws.String("CreatedBy"),
 						Value: aws.String("k8s-image-swapper"),
@@ -290,7 +290,7 @@ func TestImageSwapper_Mutate(t *testing.T) {
 		{"op":"replace","path":"/spec/containers/3/image","value":"123456789.dkr.ecr.ap-southeast-2.amazonaws.com/us-central1-docker.pkg.dev/gcp-project-123/main/k8s.gcr.io/ingress-nginx/controller@sha256:9bba603b99bf25f6d117cf1235b6598c16033ad027b143c90fa5b3cc583c5713"}
 	]`
 
-	assert.JSONEq(t, expected, string(resp.(*model.MutatingAdmissionResponse).JSONPatchPatch))
+	assertPatchOpsMatch(t, expected, resp.(*model.MutatingAdmissionResponse).JSONPatchPatch)
 	assert.Nil(t, resp.(*model.MutatingAdmissionResponse).Warnings)
 	assert.NoError(t, err, "Webhook executed without errors")
 
@@ -304,19 +304,19 @@ func TestImageSwapper_Mutate(t *testing.T) {
 func TestImageSwapper_MutateWithImagePullSecrets(t *testing.T) {
 	ecrClient := new(mockECRClient)
 	ecrClient.On(
-		"CreateRepositoryWithContext",
+		"CreateRepository",
 		mock.AnythingOfType("*context.valueCtx"),
 		&ecr.CreateRepositoryInput{
-			ImageScanningConfiguration: &ecr.ImageScanningConfiguration{
-				ScanOnPush: aws.Bool(true),
+			ImageScanningConfiguration: &ecrtypes.ImageScanningConfiguration{
+				ScanOnPush: true,
 			},
-			EncryptionConfiguration: &ecr.EncryptionConfiguration{
-				EncryptionType: aws.String("AES256"),
+			EncryptionConfiguration: &ecrtypes.EncryptionConfiguration{
+				EncryptionType: ecrtypes.EncryptionTypeAes256,
 			},
-			ImageTagMutability: aws.String("MUTABLE"),
+			ImageTagMutability: ecrtypes.ImageTagMutabilityMutable,
 			RegistryId:         aws.String("123456789"),
 			RepositoryName:     aws.String("docker.io/library/nginx"),
-			Tags: []*ecr.Tag{
+			Tags: []ecrtypes.Tag{
 				{
 					Key:   aws.String("CreatedBy"),
 					Value: aws.String("k8s-image-swapper"),
@@ -419,7 +419,20 @@ func TestImageSwapper_GAR_Mutate(t *testing.T) {
 		{"op":"replace","path":"/spec/containers/2/image","value":"us-central1-docker.pkg.dev/gcp-project-123/main/123456789.dkr.ecr.ap-southeast-2.amazonaws.com/k8s.gcr.io/ingress-nginx/controller@sha256:9bba603b99bf25f6d117cf1235b6598c16033ad027b143c90fa5b3cc583c5713"}
 	]`
 
-	assert.JSONEq(t, expected, string(resp.(*model.MutatingAdmissionResponse).JSONPatchPatch))
+	assertPatchOpsMatch(t, expected, resp.(*model.MutatingAdmissionResponse).JSONPatchPatch)
 	assert.Nil(t, resp.(*model.MutatingAdmissionResponse).Warnings)
 	assert.NoError(t, err, "Webhook executed without errors")
+}
+
+// assertPatchOpsMatch compares two JSON patches ignoring operation order.
+// kubewebhook >= v2.7 generates patches via gomodules.xyz/jsonpatch, whose op
+// order is not stable; the ops asserted here touch disjoint paths, so order
+// does not change the result.
+func assertPatchOpsMatch(t *testing.T, expected string, actual []byte) {
+	t.Helper()
+
+	var expectedOps, actualOps []map[string]interface{}
+	require.NoError(t, json.Unmarshal([]byte(expected), &expectedOps))
+	require.NoError(t, json.Unmarshal(actual, &actualOps))
+	assert.ElementsMatch(t, expectedOps, actualOps)
 }
