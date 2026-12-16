@@ -18,8 +18,9 @@ import (
 // fakeRegistryClient is a target registry that holds the images in existing
 // and records the destinations of copies.
 type fakeRegistryClient struct {
-	existing map[string]bool
-	copies   []string
+	existing  map[string]bool
+	copies    []string
+	forgotten []string
 }
 
 func (f *fakeRegistryClient) CreateRepository(context.Context, string) error { return nil }
@@ -29,6 +30,10 @@ func (f *fakeRegistryClient) PutImage() error                                { r
 func (f *fakeRegistryClient) Endpoint() string                               { return "registry.example.com" }
 func (f *fakeRegistryClient) Credentials() string                            { return "" }
 func (f *fakeRegistryClient) IsOrigin(ref ctypes.ImageReference) bool        { return false }
+
+func (f *fakeRegistryClient) ForgetImage(ref ctypes.ImageReference) {
+	f.forgotten = append(f.forgotten, ref.DockerReference().String())
+}
 
 func (f *fakeRegistryClient) ImageExists(_ context.Context, ref ctypes.ImageReference) bool {
 	return f.existing[ref.DockerReference().String()]

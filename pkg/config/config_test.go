@@ -402,6 +402,21 @@ imageCopyPolicy: immediate`,
 	}
 }
 
+func TestSelfHealingParses(t *testing.T) {
+	v := viper.New()
+	v.SetConfigType("yaml")
+	SetViperDefaults(v)
+	assert.NoError(t, v.ReadConfig(strings.NewReader(`
+selfHealing:
+  enabled: true
+  cooldown: 2m
+`)))
+
+	cfg := Config{}
+	assert.NoError(t, v.Unmarshal(&cfg))
+	assert.Equal(t, SelfHealing{Enabled: true, Cooldown: 2 * time.Minute}, cfg.SelfHealing)
+}
+
 func TestCacheEntryTTL(t *testing.T) {
 	t.Run("disabled when TTL is zero", func(t *testing.T) {
 		c := Cache{TTL: 0, Jitter: time.Hour}

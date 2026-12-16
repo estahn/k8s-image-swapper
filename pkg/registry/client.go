@@ -22,6 +22,9 @@ type Client interface {
 	PullImage() error
 	PutImage() error
 	ImageExists(ctx context.Context, ref ctypes.ImageReference) bool
+	// ForgetImage drops ref from the image existence cache, so the next
+	// ImageExists call asks the registry again.
+	ForgetImage(ref ctypes.ImageReference)
 
 	// Endpoint returns the domain of the registry
 	Endpoint() string

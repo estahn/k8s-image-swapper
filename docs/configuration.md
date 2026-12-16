@@ -176,6 +176,40 @@ The TTL bounds how long pods can fail after an image is deleted, at the cost of 
       ttl: 0s
     ```
 
+## Self-healing
+
+`selfHealing` (default: off) repairs pods that can't pull a swapped image because it is gone from the target registry,
+for example after a cleanup policy deleted it while k8s-image-swapper still had it cached.
+
+When it is on, k8s-image-swapper watches all pods. If a container waits with `ErrImagePull` or `ImagePullBackOff`
+on an image in the target registry, k8s-image-swapper drops the image from its cache and copies it again from the original source,
+using the pod's image pull secrets. The kubelet keeps retrying the pull, so the pod starts on its next attempt without a restart.
+If the image turns out to be in the target registry after all (for example the pull failed for another reason), nothing is copied.
+
+* `selfHealing.enabled` (default: `false`): turn the pod watcher on.
+* `selfHealing.cooldown` (default: `5m`): the minimum time between two copies of the same image, so a pull that keeps failing doesn't cause a copy loop.
+
+Images are not healed when `imageCopyPolicy` is `none` or their source registry is in `imageCopySkipRegistries`, because k8s-image-swapper doesn't copy them.
+If you run several replicas, each one reacts; the copy checks the target registry first, so the image is pushed once.
+
+!!! example
+    ```yaml
+    selfHealing:
+      enabled: true
+      cooldown: 5m
+    ```
+
+Self-healing needs permission to list and watch pods in all namespaces.
+The Helm chart adds it when `config.selfHealing.enabled` is `true`. Without the chart, give the service account a rule like this in its ClusterRole:
+
+```yaml
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "watch"]
+```
+
+Self-healing works together with `cache`: the cache can stay long, because a deleted image is now noticed when a pod fails to pull it.
+
 
 ## Source
 
