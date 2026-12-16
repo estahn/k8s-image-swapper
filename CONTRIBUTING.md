@@ -83,3 +83,24 @@ You can follow the documentation on
 
 Push your branch to your `k8s-image-swapper` fork and open a pull request against the
 main branch.
+
+## Releasing
+
+Releases are cut from a `vX.Y.Z` tag by the
+[release workflow](.github/workflows/release.yml), which runs GoReleaser in the
+`release` environment, so every release waits for a maintainer's approval.
+
+For a minor or major release:
+
+1. Open a pull request that adds `docs/releases/vX.Y.Z.md` with the release
+   notes: a one-line summary, then `### Changes` for what users notice and
+   `### Under the hood` for the rest. Minor and major releases fail without it.
+2. Merge it, then push the tag (`git tag vX.Y.Z && git push origin vX.Y.Z`) or
+   run the workflow by hand with the version.
+3. Approve the run.
+
+Patch releases can follow the same steps, or skip the notes file and get
+GoReleaser's changelog, grouped by commit type. On the 1st of each month the
+workflow cuts the next patch release by itself if code, dependencies or the
+image changed since the last tag. It skips the month if a `feat:` or breaking
+change is waiting, since those need a hand-written release.
