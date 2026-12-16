@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/estahn/k8s-image-swapper/pkg/backend"
 	"github.com/estahn/k8s-image-swapper/pkg/config"
 	"github.com/estahn/k8s-image-swapper/pkg/types"
 
@@ -39,7 +40,8 @@ type AuthConfig struct {
 
 // NewClient returns a registry client ready for use without the need to specify an implementation.
 // cache controls how long the existence of an image in the registry is remembered.
-func NewClient(r config.Registry, cache config.Cache) (Client, error) {
+// imageBackend inspects and copies images; nil selects the default backend.
+func NewClient(r config.Registry, cache config.Cache, imageBackend backend.Backend) (Client, error) {
 	if err := config.CheckRegistryConfiguration(r); err != nil {
 		return nil, err
 	}
@@ -51,9 +53,9 @@ func NewClient(r config.Registry, cache config.Cache) (Client, error) {
 
 	switch registry {
 	case types.RegistryAWS:
-		return NewECRClient(r.AWS, cache)
+		return NewECRClient(r.AWS, cache, imageBackend)
 	case types.RegistryGCP:
-		return NewGARClient(r.GCP, cache)
+		return NewGARClient(r.GCP, cache, imageBackend)
 	default:
 		return nil, fmt.Errorf(`registry of type "%s" is not supported`, r.Type)
 	}
@@ -74,4 +76,12 @@ func GenerateDockerConfig(c Client) ([]byte, error) {
 	}
 
 	return dockerConfigJson, nil
+}
+
+// backendOrDefault returns b, or the default backend if b is nil.
+func backendOrDefault(b backend.Backend) backend.Backend {
+	if b == nil {
+		return backend.NewSkopeo()
+	}
+	return b
 }

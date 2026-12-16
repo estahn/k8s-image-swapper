@@ -5,16 +5,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
 
 	artifactregistry "cloud.google.com/go/artifactregistry/apiv1"
-	"go.podman.io/image/v5/docker/reference"
-	ctypes "go.podman.io/image/v5/types"
 	"github.com/dgraph-io/ristretto"
+	"github.com/estahn/k8s-image-swapper/pkg/backend"
 	"github.com/estahn/k8s-image-swapper/pkg/config"
 	"github.com/go-co-op/gocron"
+	"go.podman.io/image/v5/docker/reference"
+	ctypes "go.podman.io/image/v5/types"
 	"google.golang.org/api/option"
 	"google.golang.org/api/transport"
 
@@ -30,9 +30,12 @@ type GARClient struct {
 	scheduler   *gocron.Scheduler
 	authToken   []byte
 	cacheConfig config.Cache
+	backend     backend.Backend
 }
 
-func NewGARClient(clientConfig config.GCP, cacheConfig config.Cache) (*GARClient, error) {
+// NewGARClient returns a client for the Artifact Registry in clientConfig. Images
+// are inspected and copied with imageBackend, or the default backend if nil.
+func NewGARClient(clientConfig config.GCP, cacheConfig config.Cache, imageBackend backend.Backend) (*GARClient, error) {
 	cache, err := ristretto.NewCache(&ristretto.Config{
 		NumCounters: 1e7,     // number of keys to track frequency of (10M).
 		MaxCost:     1 << 30, // maximum cost of cache (1GB).
@@ -51,6 +54,7 @@ func NewGARClient(clientConfig config.GCP, cacheConfig config.Cache) (*GARClient
 		cache:       cache,
 		scheduler:   scheduler,
 		cacheConfig: cacheConfig,
+		backend:     backendOrDefault(imageBackend),
 	}
 
 	if err := client.scheduleTokenRenewal(); err != nil {
@@ -70,57 +74,14 @@ func (e *GARClient) RepositoryExists() bool {
 }
 
 func (e *GARClient) CopyImage(ctx context.Context, srcRef ctypes.ImageReference, srcCreds string, destRef ctypes.ImageReference, destCreds string) error {
-	src := srcRef.DockerReference().String()
-	dest := destRef.DockerReference().String()
-
-	creds := []string{"--src-authfile", srcCreds}
+	src := backend.Credentials{AuthFile: srcCreds}
 
 	// use client credentials for any source GAR repositories
 	if strings.HasSuffix(reference.Domain(srcRef.DockerReference()), "-docker.pkg.dev") {
-		creds = []string{"--src-creds", e.Credentials()}
+		src = backend.Credentials{Creds: e.Credentials()}
 	}
 
-	app := "skopeo"
-	args := []string{
-		"--override-os", "linux",
-		"copy",
-		"--multi-arch", "all",
-		"--retry-times", "3",
-		"docker://" + src,
-		"docker://" + dest,
-	}
-
-	if len(creds[1]) > 0 {
-		args = append(args, creds...)
-	} else {
-		args = append(args, "--src-no-creds")
-	}
-
-	if len(destCreds) > 0 {
-		args = append(args, "--dest-creds", destCreds)
-	} else {
-		args = append(args, "--dest-no-creds")
-	}
-
-	log.Ctx(ctx).
-		Trace().
-		Str("app", app).
-		Strs("args", args).
-		Msg("execute command to copy image")
-
-	output, cmdErr := exec.CommandContext(ctx, app, args...).CombinedOutput()
-
-	// check if the command timed out during execution for proper logging
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
-	// enrich error with output from the command which may contain the actual reason
-	if cmdErr != nil {
-		return fmt.Errorf("command error, stderr: %s, stdout: %s", cmdErr.Error(), string(output))
-	}
-
-	return nil
+	return e.backend.Copy(ctx, srcRef, src, destRef, backend.Credentials{Creds: destCreds})
 }
 
 func (e *GARClient) PullImage() error {
@@ -140,17 +101,13 @@ func (e *GARClient) ImageExists(ctx context.Context, imageRef ctypes.ImageRefere
 		}
 	}
 
-	app := "skopeo"
-	args := []string{
-		"inspect",
-		"--retry-times", "3",
-		"docker://" + ref,
-		"--creds", e.Credentials(),
+	exists, err := e.backend.Exists(ctx, imageRef, backend.Credentials{Creds: e.Credentials()})
+	if err != nil {
+		log.Ctx(ctx).Err(err).Str("ref", ref).Msg("unable to check if the image exists")
+		return false
 	}
-
-	log.Ctx(ctx).Trace().Str("app", app).Strs("args", args).Msg("executing command to inspect image")
-	if err := exec.CommandContext(ctx, app, args...).Run(); err != nil {
-		log.Trace().Str("ref", ref).Msg("not found in target repository")
+	if !exists {
+		log.Ctx(ctx).Trace().Str("ref", ref).Msg("not found in target repository")
 		return false
 	}
 
@@ -235,6 +192,7 @@ func NewMockGARClient(garClient GARAPI, garDomain string) (*GARClient, error) {
 		cache:     nil,
 		scheduler: nil,
 		authToken: []byte("oauth2accesstoken:mock-gar-client-fake-auth-token"),
+		backend:   backendOrDefault(nil),
 	}
 
 	return client, nil
