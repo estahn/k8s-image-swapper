@@ -13,7 +13,8 @@ import (
 var defaultCache = Cache{TTL: DefaultCacheTTL, Jitter: DefaultCacheJitter}
 
 var defaultTarget = Registry{
-	Type: "aws",
+	Type:             "aws",
+	CreateRepository: true,
 	AWS: AWS{
 		ECROptions: ECROptions{
 			ImageTagMutability: "MUTABLE",
@@ -265,6 +266,7 @@ target:
   createRepository: false
 `,
 			expCfg: Config{
+				Cache: defaultCache,
 				Target: Registry{
 					Type:             "aws",
 					CreateRepository: false,

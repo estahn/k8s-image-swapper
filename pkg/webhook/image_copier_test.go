@@ -116,3 +116,33 @@ func TestImageCopier_tasksTimeout(t *testing.T) {
 	timeoutError = imageCopier.taskCopyImage()
 	assert.Equal(t, context.DeadlineExceeded, timeoutError)
 }
+
+func TestImageCopier_createRepositoryDisabled(t *testing.T) {
+	ecrClient := new(mockECRClient)
+
+	registryClient, _ := registry.NewMockECRClient(ecrClient, "ap-southeast-2", "123456789.dkr.ecr.ap-southeast-2.amazonaws.com", "123456789", "arn:aws:iam::123456789:role/fakerole")
+
+	mutator := NewImageSwapperWithOpts(
+		registryClient,
+		CreateRepository(false),
+	)
+
+	imageSwapper, _ := mutator.(*ImageSwapper)
+
+	srcRef, _ := alltransports.ParseImageName("docker://library/nginx:latest")
+	imageCopier := &ImageCopier{
+		imageSwapper:   imageSwapper,
+		context:        context.Background(),
+		sourceImageRef: srcRef,
+	}
+
+	assert.NoError(t, imageCopier.taskCreateRepository())
+	ecrClient.AssertNotCalled(t, "CreateRepository", mock.Anything, mock.Anything)
+}
+
+func TestImageCopier_createRepositoryEnabledByDefault(t *testing.T) {
+	mutator := NewImageSwapperWithOpts(nil)
+	imageSwapper, _ := mutator.(*ImageSwapper)
+
+	assert.True(t, imageSwapper.createRepository)
+}
