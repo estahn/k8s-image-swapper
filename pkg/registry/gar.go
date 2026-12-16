@@ -13,7 +13,7 @@ import (
 	"github.com/containers/image/v5/docker/reference"
 	ctypes "github.com/containers/image/v5/types"
 	"github.com/dgraph-io/ristretto"
-	"github.com/estahn/k8s-image-swapper/pkg/config"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
 	"github.com/go-co-op/gocron"
 	"google.golang.org/api/option"
 	"google.golang.org/api/transport"

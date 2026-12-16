@@ -29,7 +29,7 @@ import (
 
 	"github.com/spf13/viper"
 
-	"github.com/estahn/k8s-image-swapper/pkg/types"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/types"
 )
 
 const DefaultImageCopyDeadline = 8 * time.Second

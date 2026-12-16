@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/estahn/k8s-image-swapper/pkg/config"
-	"github.com/estahn/k8s-image-swapper/pkg/types"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/types"
 
 	ctypes "github.com/containers/image/v5/types"
 )

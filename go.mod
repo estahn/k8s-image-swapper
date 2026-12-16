@@ -1,4 +1,4 @@
-module github.com/estahn/k8s-image-swapper
+module github.com/estahn/k8s-image-swapper/v2
 
 go 1.27.0
 
