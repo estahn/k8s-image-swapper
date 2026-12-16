@@ -5,7 +5,7 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	cloud.google.com/go/artifactregistry v1.20.0
+	cloud.google.com/go/artifactregistry v1.28.1
 	github.com/alitto/pond v1.9.2
 	github.com/aws/aws-sdk-go-v2 v1.50.0
 	github.com/aws/aws-sdk-go-v2/config v1.34.0
