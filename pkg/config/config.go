@@ -83,6 +83,9 @@ type Config struct {
 
 	Cache Cache `yaml:"cache"`
 
+	// SelfHealing copies images again when pods fail to pull them from the target registry.
+	SelfHealing SelfHealing `yaml:"selfHealing"`
+
 	// ImageBackend selects how images are inspected and copied: "skopeo" runs
 	// the skopeo binary, "native" uses the go.podman.io/image library in-process.
 	ImageBackend string `yaml:"imageBackend" validate:"oneof=native skopeo"`
@@ -100,6 +103,16 @@ type Cache struct {
 	TTL time.Duration `yaml:"ttl"`
 	// Jitter is the maximum random duration added to TTL, so entries don't all expire at once.
 	Jitter time.Duration `yaml:"jitter"`
+}
+
+// SelfHealing configures the pod watcher that copies an image to the target
+// registry again when a pod fails to pull it from there.
+type SelfHealing struct {
+	// Enabled turns the pod watcher on. It needs permission to list and watch pods.
+	Enabled bool `yaml:"enabled"`
+	// Cooldown is the minimum time between two copies of the same image.
+	// Zero uses the default of 5 minutes.
+	Cooldown time.Duration `yaml:"cooldown"`
 }
 
 // Enabled reports whether image existence lookups should be cached.

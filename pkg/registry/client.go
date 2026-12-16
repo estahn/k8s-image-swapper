@@ -23,6 +23,9 @@ type Client interface {
 	PullImage() error
 	PutImage() error
 	ImageExists(ctx context.Context, ref ctypes.ImageReference) bool
+	// ForgetImage drops ref from the image existence cache, so the next
+	// ImageExists call asks the registry again.
+	ForgetImage(ref ctypes.ImageReference)
 	// ImageDigest returns the digest of the image, uncached. Images in this
 	// registry are read with its own credentials, others with the auth file
 	// at srcCreds, the same as the source of CopyImage.

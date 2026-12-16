@@ -115,6 +115,11 @@ func (g *GenericClient) PutImage() error {
 	panic("implement me")
 }
 
+// ForgetImage drops imageRef from the image existence cache.
+func (g *GenericClient) ForgetImage(imageRef ctypes.ImageReference) {
+	g.cache.Del(imageRef.DockerReference().String())
+}
+
 func (g *GenericClient) ImageExists(ctx context.Context, imageRef ctypes.ImageReference) bool {
 	ref := imageRef.DockerReference().String()
 	if g.cacheConfig.Enabled() {
