@@ -293,6 +293,20 @@ target:
 			},
 		},
 		{
+			name: "should render image copy skip registries",
+			cfg: `
+imageCopySkipRegistries:
+  - docker.io
+  - registry.k8s.io
+`,
+			expCfg: Config{
+				Cache:                   defaultCache,
+				ImageBackend:            DefaultImageBackend,
+				Target:                  defaultTarget,
+				ImageCopySkipRegistries: []string{"docker.io", "registry.k8s.io"},
+			},
+		},
+		{
 			name: "should render skopeo image backend",
 			cfg:  `imageBackend: skopeo`,
 			expCfg: Config{

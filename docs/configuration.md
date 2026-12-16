@@ -48,6 +48,54 @@ The option `imageCopyDeadline` (default: `8s`) defines the duration after which 
 
 This option only applies for `immediate` and `force` image copy strategies.
 
+## ImageCopySkipRegistries
+
+The option `imageCopySkipRegistries` (default: empty) lists source registries whose images are swapped but never copied.
+Use it when the target registry already serves those images itself, for example through an
+[ECR pull through cache](https://docs.aws.amazon.com/AmazonECR/latest/userguide/pull-through-cache.html).
+Images from all other registries are copied as usual.
+
+!!! example
+    ```yaml
+    imageSwapPolicy: always
+    imageCopySkipRegistries:
+      - docker.io
+      - ghcr.io
+      - quay.io
+      - registry.k8s.io
+    ```
+
+Entries are matched against the registry domain of the image, after the image name is normalized:
+
+* Images without a registry, such as `nginx`, come from `docker.io`.
+  `registry-1.docker.io` and `index.docker.io` are accepted as aliases for `docker.io`.
+* Matching ignores case and only compares the domain, so `ghcr.io/my-org` never matches.
+
+### ECR pull through cache
+
+k8s-image-swapper swaps `ghcr.io/org/app:1.0` to `<account>.dkr.ecr.<region>.amazonaws.com/ghcr.io/org/app:1.0`.
+An ECR pull through cache rule serves that path when its repository prefix is the source registry's domain:
+
+```shell
+aws ecr create-pull-through-cache-rule \
+  --ecr-repository-prefix ghcr.io \
+  --upstream-registry-url ghcr.io \
+  --credential-arn arn:aws:secretsmanager:<region>:<account>:secret:ecr-pullthroughcache/ghcr
+```
+
+Use `docker.io` as the prefix for Docker Hub (upstream URL `registry-1.docker.io`) and `registry.k8s.io` for Kubernetes.
+Docker Hub, GitHub, GitLab and Azure need credentials in AWS Secrets Manager; ECR Public, Quay and Kubernetes don't.
+Registries that ECR can't cache stay out of `imageCopySkipRegistries` and are copied as before.
+
+Things to keep in mind:
+
+* ECR caches an image on its first pull. The identity that pulls it, usually the node role, needs
+  `ecr:BatchImportUpstreamImage` and, for new repositories, `ecr:CreateRepository`
+  (see [the IAM requirements](https://docs.aws.amazon.com/AmazonECR/latest/userguide/pull-through-cache-iam.html)).
+* Use `imageSwapPolicy: always`. With `exists`, the image is only swapped once it is already in the cache.
+* With `always`, a skipped registry without a matching pull through cache rule ends in `ImagePullBackOff`.
+* Don't let k8s-image-swapper copy into pull through cache repositories. AWS doesn't support pushing to them.
+
 ## ImageBackend
 
 The option `imageBackend` (default: `native`) selects how images are inspected and copied.
