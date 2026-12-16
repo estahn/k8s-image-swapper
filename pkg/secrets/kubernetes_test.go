@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
@@ -145,4 +147,50 @@ func TestImagePullSecretsResult_Add(t *testing.T) {
 	r.Add("bar", []byte("{\"bar\":\"456\"}"))
 
 	assert.Equal(t, r, expected)
+}
+
+// TestKubernetesCredentialProvider_GetImagePullSecretsMissingServiceAccount checks that a service account
+// which can't be fetched (missing or forbidden) is not fatal and pod secrets are still collected.
+func TestKubernetesCredentialProvider_GetImagePullSecretsMissingServiceAccount(t *testing.T) {
+	clientSet := fake.NewSimpleClientset()
+
+	podSecretDockerConfigJson := []byte(`{"auths":{"my-pod-secret.registry.example.com":{"auth":"c3R...zE2"}}}`)
+	_, _ = clientSet.CoreV1().Secrets("test-ns").Create(context.TODO(), &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "my-pod-secret"},
+		Type:       corev1.SecretTypeDockerConfigJson,
+		Data:       map[string][]byte{corev1.DockerConfigJsonKey: podSecretDockerConfigJson},
+	}, metav1.CreateOptions{})
+
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "my-pod"},
+		Spec: corev1.PodSpec{
+			ServiceAccountName: "missing",
+			ImagePullSecrets:   []corev1.LocalObjectReference{{Name: "my-pod-secret"}},
+		},
+	}
+
+	result, err := NewKubernetesImagePullSecretsProvider(clientSet).GetImagePullSecrets(context.Background(), pod)
+
+	assert.NoError(t, err)
+	assert.Len(t, result.Secrets, 1)
+	assert.Equal(t, podSecretDockerConfigJson, result.Secrets["my-pod-secret"])
+}
+
+// TestImagePullSecretsResult_AuthFile checks the aggregate is written to a temp file, and that an
+// unusable temp dir surfaces as an error rather than a nil file.
+func TestImagePullSecretsResult_AuthFile(t *testing.T) {
+	result := NewImagePullSecretsResult()
+	result.Add("secret", []byte(`{"auths":{"registry.example.com":{"auth":"eHg6eHg="}}}`))
+
+	t.Setenv("TMPDIR", t.TempDir())
+	f, err := result.AuthFile()
+	assert.NoError(t, err)
+	content, err := os.ReadFile(f.Name())
+	assert.NoError(t, err)
+	assert.Equal(t, result.Aggregate, content)
+
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "does-not-exist"))
+	f, err = result.AuthFile()
+	assert.Error(t, err)
+	assert.Nil(t, f)
 }
