@@ -197,6 +197,12 @@ func TestNew(t *testing.T) {
 	require.NoError(t, err)
 	assert.IsType(t, &Native{}, b)
 
+	t.Setenv("PATH", t.TempDir())
+	_, err = New(NameSkopeo)
+	require.Error(t, err, "skopeo must be on PATH")
+
+	bin, _ := fakeSkopeo(t, "0")
+	t.Setenv("PATH", filepath.Dir(bin))
 	b, err = New(NameSkopeo)
 	require.NoError(t, err)
 	assert.IsType(t, &Skopeo{}, b)

@@ -261,8 +261,8 @@ target:
 			},
 		},
 		{
-			name: "should render native image backend",
-			cfg:  `imageBackend: native`,
+			name: "should render skopeo image backend",
+			cfg:  `imageBackend: skopeo`,
 			expCfg: Config{
 				Target: Registry{
 					Type: "aws",
@@ -279,7 +279,7 @@ target:
 					},
 				},
 				Cache:        defaultCache,
-				ImageBackend: "native",
+				ImageBackend: "skopeo",
 			},
 		},
 	}

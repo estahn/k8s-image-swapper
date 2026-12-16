@@ -5,6 +5,7 @@ package backend
 import (
 	"context"
 	"fmt"
+	"os/exec"
 
 	ctypes "go.podman.io/image/v5/types"
 )
@@ -37,7 +38,11 @@ const (
 func New(name string) (Backend, error) {
 	switch name {
 	case NameSkopeo:
-		return NewSkopeo(), nil
+		s := NewSkopeo()
+		if _, err := exec.LookPath(s.Binary); err != nil {
+			return nil, fmt.Errorf("image backend %q needs the skopeo binary, which the k8s-image-swapper image no longer ships: %w", name, err)
+		}
+		return s, nil
 	case NameNative:
 		return NewNative(), nil
 	default:

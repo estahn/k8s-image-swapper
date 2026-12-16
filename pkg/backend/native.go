@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -51,6 +52,9 @@ func (n *Native) systemContext(creds Credentials) *ctypes.SystemContext {
 		DockerRegistryUserAgent: "k8s-image-swapper",
 		// Images run on Linux nodes, so pick the Linux image from a manifest list.
 		OSChoice: "linux",
+		// Spool large blobs to TMPDIR (default /tmp, writable in the Helm chart)
+		// rather than /var/tmp, which may sit on a read-only root filesystem.
+		BigFilesTemporaryDir: os.TempDir(),
 	}
 
 	switch {

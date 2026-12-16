@@ -297,7 +297,7 @@ func NewDummyECRClient(region string, targetAccount string, role string, options
 		options:       options,
 		ecrDomain:     fmt.Sprintf("%s.dkr.ecr.%s.amazonaws.com", targetAccount, region),
 		authToken:     authToken,
-		backend:       backendOrDefault(nil),
+		backend:       offlineBackend{},
 	}
 }
 
@@ -309,7 +309,7 @@ func NewMockECRClient(ecrClient ECRAPI, region string, ecrDomain string, targetA
 		scheduler:     nil,
 		targetAccount: targetAccount,
 		authToken:     []byte("mock-ecr-client-fake-auth-token"),
-		backend:       backendOrDefault(nil),
+		backend:       offlineBackend{},
 		options: config.ECROptions{
 			ImageTagMutability:         "MUTABLE",
 			ImageScanningConfiguration: config.ImageScanningConfiguration{ImageScanOnPush: true},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/estahn/k8s-image-swapper/pkg/backend"
@@ -78,10 +79,22 @@ func GenerateDockerConfig(c Client) ([]byte, error) {
 	return dockerConfigJson, nil
 }
 
+// offlineBackend is the backend of the mock and dummy clients. It reports
+// every image as missing and fails every copy, without network access.
+type offlineBackend struct{}
+
+func (offlineBackend) Exists(context.Context, ctypes.ImageReference, backend.Credentials) (bool, error) {
+	return false, nil
+}
+
+func (offlineBackend) Copy(context.Context, ctypes.ImageReference, backend.Credentials, ctypes.ImageReference, backend.Credentials) error {
+	return errors.New("image copy is not available in mock registry clients")
+}
+
 // backendOrDefault returns b, or the default backend if b is nil.
 func backendOrDefault(b backend.Backend) backend.Backend {
 	if b == nil {
-		return backend.NewSkopeo()
+		return backend.NewNative()
 	}
 	return b
 }

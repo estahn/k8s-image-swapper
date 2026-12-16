@@ -192,7 +192,7 @@ func NewMockGARClient(garClient GARAPI, garDomain string) (*GARClient, error) {
 		cache:     nil,
 		scheduler: nil,
 		authToken: []byte("oauth2accesstoken:mock-gar-client-fake-auth-token"),
-		backend:   backendOrDefault(nil),
+		backend:   offlineBackend{},
 	}
 
 	return client, nil

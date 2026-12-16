@@ -35,7 +35,7 @@ import (
 const DefaultImageCopyDeadline = 8 * time.Second
 
 // DefaultImageBackend is the image backend used when none is configured.
-const DefaultImageBackend = "skopeo"
+const DefaultImageBackend = "native"
 
 const (
 	// DefaultCacheTTL is how long the existence of an image in the target registry is remembered.
