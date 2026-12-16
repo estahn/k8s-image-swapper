@@ -5,11 +5,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"os/exec"
 	"sync"
 	"time"
 
-	"github.com/containers/image/v5/docker/reference"
+	"go.podman.io/image/v5/docker/reference"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
@@ -18,11 +17,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
-	ctypes "github.com/containers/image/v5/types"
 	"github.com/dgraph-io/ristretto"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/backend"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
 	"github.com/go-co-op/gocron"
 	"github.com/rs/zerolog/log"
+	ctypes "go.podman.io/image/v5/types"
 )
 
 // ECRAPI is the subset of the ECR API used by ECRClient. It allows the
@@ -44,9 +44,12 @@ type ECRClient struct {
 	targetAccount string
 	options       config.ECROptions
 	cacheConfig   config.Cache
+	backend       backend.Backend
 }
 
-func NewECRClient(clientConfig config.AWS, cacheConfig config.Cache) (*ECRClient, error) {
+// NewECRClient returns a client for the ECR registry in clientConfig. Images
+// are inspected and copied with imageBackend, or the default backend if nil.
+func NewECRClient(clientConfig config.AWS, cacheConfig config.Cache, imageBackend backend.Backend) (*ECRClient, error) {
 	ecrDomain := clientConfig.EcrDomain()
 
 	ctx := context.Background()
@@ -87,6 +90,7 @@ func NewECRClient(clientConfig config.AWS, cacheConfig config.Cache) (*ECRClient
 		targetAccount: clientConfig.AccountID,
 		options:       clientConfig.ECROptions,
 		cacheConfig:   cacheConfig,
+		backend:       backendOrDefault(imageBackend),
 	}
 
 	if err := client.scheduleTokenRenewal(); err != nil {
@@ -184,49 +188,10 @@ func (e *ECRClient) RepositoryExists() bool {
 }
 
 func (e *ECRClient) CopyImage(ctx context.Context, srcRef ctypes.ImageReference, srcCreds string, destRef ctypes.ImageReference, destCreds string) error {
-	src := srcRef.DockerReference().String()
-	dest := destRef.DockerReference().String()
-	app := "skopeo"
-	args := []string{
-		"--override-os", "linux",
-		"copy",
-		"--multi-arch", "all",
-		"--retry-times", "3",
-		"docker://" + src,
-		"docker://" + dest,
-	}
-
-	if len(srcCreds) > 0 {
-		args = append(args, "--src-authfile", srcCreds)
-	} else {
-		args = append(args, "--src-no-creds")
-	}
-
-	if len(destCreds) > 0 {
-		args = append(args, "--dest-creds", destCreds)
-	} else {
-		args = append(args, "--dest-no-creds")
-	}
-
-	log.Ctx(ctx).
-		Trace().
-		Str("app", app).
-		Strs("args", args).
-		Msg("execute command to copy image")
-
-	output, cmdErr := exec.CommandContext(ctx, app, args...).CombinedOutput()
-
-	// check if the command timed out during execution for proper logging
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
-	// enrich error with output from the command which may contain the actual reason
-	if cmdErr != nil {
-		return fmt.Errorf("command error, stderr: %s, stdout: %s", cmdErr.Error(), string(output))
-	}
-
-	return nil
+	return e.backend.Copy(ctx,
+		srcRef, backend.Credentials{AuthFile: srcCreds},
+		destRef, backend.Credentials{Creds: destCreds},
+	)
 }
 
 func (e *ECRClient) PullImage() error {
@@ -246,16 +211,12 @@ func (e *ECRClient) ImageExists(ctx context.Context, imageRef ctypes.ImageRefere
 		}
 	}
 
-	app := "skopeo"
-	args := []string{
-		"inspect",
-		"--retry-times", "3",
-		"docker://" + ref,
-		"--creds", e.Credentials(),
+	exists, err := e.backend.Exists(ctx, imageRef, backend.Credentials{Creds: e.Credentials()})
+	if err != nil {
+		log.Ctx(ctx).Err(err).Str("ref", ref).Msg("unable to check if the image exists")
+		return false
 	}
-
-	log.Ctx(ctx).Trace().Str("app", app).Strs("args", args).Msg("executing command to inspect image")
-	if err := exec.CommandContext(ctx, app, args...).Run(); err != nil {
+	if !exists {
 		log.Ctx(ctx).Trace().Str("ref", ref).Msg("not found in target repository")
 		return false
 	}
@@ -336,6 +297,7 @@ func NewDummyECRClient(region string, targetAccount string, role string, options
 		options:       options,
 		ecrDomain:     fmt.Sprintf("%s.dkr.ecr.%s.amazonaws.com", targetAccount, region),
 		authToken:     authToken,
+		backend:       offlineBackend{},
 	}
 }
 
@@ -347,6 +309,7 @@ func NewMockECRClient(ecrClient ECRAPI, region string, ecrDomain string, targetA
 		scheduler:     nil,
 		targetAccount: targetAccount,
 		authToken:     []byte("mock-ecr-client-fake-auth-token"),
+		backend:       offlineBackend{},
 		options: config.ECROptions{
 			ImageTagMutability:         "MUTABLE",
 			ImageScanningConfiguration: config.ImageScanningConfiguration{ImageScanOnPush: true},

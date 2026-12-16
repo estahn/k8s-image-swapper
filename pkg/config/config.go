@@ -34,6 +34,9 @@ import (
 
 const DefaultImageCopyDeadline = 8 * time.Second
 
+// DefaultImageBackend is the image backend used when none is configured.
+const DefaultImageBackend = "native"
+
 const (
 	// DefaultCacheTTL is how long the existence of an image in the target registry is remembered.
 	DefaultCacheTTL = 24 * time.Hour
@@ -53,6 +56,10 @@ type Config struct {
 	ImageCopyDeadline time.Duration `yaml:"imageCopyDeadline"`
 
 	Cache Cache `yaml:"cache"`
+
+	// ImageBackend selects how images are inspected and copied: "skopeo" runs
+	// the skopeo binary, "native" uses the go.podman.io/image library in-process.
+	ImageBackend string `yaml:"imageBackend" validate:"oneof=native skopeo"`
 
 	Source Source   `yaml:"source"`
 	Target Registry `yaml:"target"`
@@ -96,10 +103,11 @@ type Source struct {
 }
 
 type Registry struct {
-	Type             string `yaml:"type"`
-	CreateRepository bool   `yaml:"createRepository"`
-	AWS              AWS    `yaml:"aws"`
-	GCP              GCP    `yaml:"gcp"`
+	Type             string  `yaml:"type"`
+	CreateRepository bool    `yaml:"createRepository"`
+	AWS              AWS     `yaml:"aws"`
+	GCP              GCP     `yaml:"gcp"`
+	Generic          Generic `yaml:"generic"`
 }
 
 type AWS struct {
@@ -114,6 +122,21 @@ type GCP struct {
 	Location     string `yaml:"location"`
 	ProjectID    string `yaml:"projectId"`
 	RepositoryID string `yaml:"repositoryId"`
+}
+
+// Generic describes a registry that implements the OCI distribution API and
+// authenticates with a username and password.
+type Generic struct {
+	// Domain is the registry host, with a port if needed, e.g. "registry.example.com:5000".
+	Domain string `yaml:"domain"`
+	// Username and Password authenticate against the registry. Without a
+	// username the registry is accessed anonymously.
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+	// PasswordFile is read instead of Password, e.g. a mounted Kubernetes secret.
+	PasswordFile string `yaml:"passwordFile"`
+	// InsecureSkipTLSVerify disables TLS certificate verification for the registry.
+	InsecureSkipTLSVerify bool `yaml:"insecureSkipTLSVerify"`
 }
 
 type ECROptions struct {
@@ -195,6 +218,19 @@ func CheckRegistryConfiguration(r Registry) error {
 		if r.GCP.RepositoryID == "" {
 			return errorWithType(`requires a field "repositoryId"`)
 		}
+	case types.RegistryGeneric:
+		if r.Generic.Domain == "" {
+			return errorWithType(`requires a field "domain"`)
+		}
+		if strings.Contains(r.Generic.Domain, "/") {
+			return errorWithType(`requires "domain" to be a host name with an optional port, without a scheme or path`)
+		}
+		if r.Generic.Password != "" && r.Generic.PasswordFile != "" {
+			return errorWithType(`accepts only one of "password" and "passwordFile"`)
+		}
+		if r.Generic.Username == "" && (r.Generic.Password != "" || r.Generic.PasswordFile != "") {
+			return errorWithType(`requires a field "username" when a password is set`)
+		}
 	}
 
 	return nil
@@ -209,4 +245,5 @@ func SetViperDefaults(v *viper.Viper) {
 	v.SetDefault("Target.AWS.ECROptions.EncryptionConfiguration.EncryptionType", "AES256")
 	v.SetDefault("Cache.TTL", DefaultCacheTTL)
 	v.SetDefault("Cache.Jitter", DefaultCacheJitter)
+	v.SetDefault("ImageBackend", DefaultImageBackend)
 }

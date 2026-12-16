@@ -1,0 +1,53 @@
+// Package backend copies container images between registries and checks
+// whether an image exists in a registry.
+package backend
+
+import (
+	"context"
+	"fmt"
+	"os/exec"
+
+	ctypes "go.podman.io/image/v5/types"
+)
+
+// Credentials selects how a backend authenticates against a registry.
+// When AuthFile and Creds are empty the registry is accessed anonymously.
+type Credentials struct {
+	// AuthFile is the path of a containers auth file (the docker config.json format).
+	AuthFile string
+	// Creds is "USERNAME[:PASSWORD]" for the registry.
+	Creds string
+	// InsecureSkipTLSVerify disables TLS certificate verification for the registry.
+	InsecureSkipTLSVerify bool
+}
+
+// Backend inspects and copies images.
+type Backend interface {
+	// Exists reports whether the image exists in its registry. A missing image
+	// or repository is not an error.
+	Exists(ctx context.Context, ref ctypes.ImageReference, creds Credentials) (bool, error)
+	// Copy copies the image, all architectures included, from src to dest.
+	Copy(ctx context.Context, src ctypes.ImageReference, srcCreds Credentials, dest ctypes.ImageReference, destCreds Credentials) error
+}
+
+// Names of the backends accepted by New.
+const (
+	NameSkopeo = "skopeo"
+	NameNative = "native"
+)
+
+// New returns the backend with the given name.
+func New(name string) (Backend, error) {
+	switch name {
+	case NameSkopeo:
+		s := NewSkopeo()
+		if _, err := exec.LookPath(s.Binary); err != nil {
+			return nil, fmt.Errorf("image backend %q needs the skopeo binary: %w", name, err)
+		}
+		return s, nil
+	case NameNative:
+		return NewNative(), nil
+	default:
+		return nil, fmt.Errorf("unknown image backend %q, valid backends: %s, %s", name, NameNative, NameSkopeo)
+	}
+}

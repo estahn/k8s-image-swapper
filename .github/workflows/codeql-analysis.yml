@@ -68,6 +68,9 @@ jobs:
     # If this step fails, then you should remove it and run the build manually (see below)
     - name: Autobuild
       uses: github/codeql-action/autobuild@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+      env:
+        # Use the pure Go OpenPGP code of go.podman.io/image instead of cgo gpgme.
+        GOFLAGS: -tags=containers_image_openpgp
 
     # ℹ️ Command-line programs to run using the OS shell.
     # 📚 https://git.io/JvXDl

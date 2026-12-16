@@ -8,10 +8,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
-	"github.com/containers/image/v5/transports/alltransports"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/registry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"go.podman.io/image/v5/transports/alltransports"
 	corev1 "k8s.io/api/core/v1"
 )
 

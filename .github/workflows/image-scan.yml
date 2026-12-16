@@ -60,7 +60,7 @@ jobs:
         CGO_ENABLED: '0'
         GOOS: linux
         GOARCH: amd64
-      run: go build -trimpath -ldflags "-s -w" -o k8s-image-swapper .
+      run: go build -tags containers_image_openpgp -trimpath -ldflags "-s -w" -o k8s-image-swapper .
 
     - name: Build image
       run: docker build --pull -t k8s-image-swapper:scan .

@@ -93,3 +93,15 @@ func TestParseImageCopyPolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestParseRegistry(t *testing.T) {
+	for _, want := range []Registry{RegistryAWS, RegistryGCP, RegistryGeneric} {
+		got, err := ParseRegistry(want.String())
+		if err != nil || got != want {
+			t.Errorf("ParseRegistry(%q) = %v, %v, want %v", want.String(), got, err, want)
+		}
+	}
+	if _, err := ParseRegistry("docker"); err == nil {
+		t.Error(`ParseRegistry("docker") returned no error`)
+	}
+}

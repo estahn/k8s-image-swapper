@@ -30,6 +30,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/estahn/k8s-image-swapper/v2/pkg/backend"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/registry"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/secrets"
@@ -63,10 +64,17 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 		//metricsRec := metrics.NewPrometheus(promReg)
 		log.Trace().Interface("config", cfg).Msg("config")
 
+		imageBackend, err := backend.New(cfg.ImageBackend)
+		if err != nil {
+			log.Err(err).Msg("invalid imageBackend setting")
+			os.Exit(1)
+		}
+		log.Info().Str("imageBackend", cfg.ImageBackend).Msg("image backend selected")
+
 		// Create registry clients for source registries
 		sourceRegistryClients := []registry.Client{}
 		for _, reg := range cfg.Source.Registries {
-			sourceRegistryClient, err := registry.NewClient(reg, cfg.Cache)
+			sourceRegistryClient, err := registry.NewClient(reg, cfg.Cache, imageBackend)
 			if err != nil {
 				log.Err(err).Msgf("error connecting to source registry at %s", reg.Domain())
 				os.Exit(1)
@@ -75,7 +83,7 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 		}
 
 		// Create a registry client for private target registry
-		targetRegistryClient, err := registry.NewClient(cfg.Target, cfg.Cache)
+		targetRegistryClient, err := registry.NewClient(cfg.Target, cfg.Cache, imageBackend)
 		if err != nil {
 			log.Err(err).Msgf("error connecting to target registry at %s", cfg.Target.Domain())
 			os.Exit(1)

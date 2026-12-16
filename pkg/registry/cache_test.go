@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/containers/image/v5/transports/alltransports"
 	"github.com/dgraph-io/ristretto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.podman.io/image/v5/transports/alltransports"
 
 	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
 )
@@ -25,14 +25,13 @@ func newTestCache(t *testing.T) *ristretto.Cache {
 }
 
 // TestImageExistsCache checks that a cached entry is only trusted while the cache is enabled.
-// The lookup context is cancelled, so any call that bypasses the cache fails fast and reports false.
+// Any call that bypasses the cache reaches a backend that reports the image as missing.
 func TestImageExistsCache(t *testing.T) {
 	imageRef, err := alltransports.ParseImageName("docker://12345678912.dkr.ecr.us-east-1.amazonaws.com/library/nginx:latest")
 	require.NoError(t, err)
 	ref := imageRef.DockerReference().String()
 
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
+	ctx := context.Background()
 
 	tests := []struct {
 		name     string
@@ -46,19 +45,25 @@ func TestImageExistsCache(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			clients := map[string]Client{}
+			fb := &fakeBackend{exists: false}
 
 			ecrCache := newTestCache(t)
 			ecrCache.SetWithTTL(ref, "", 1, time.Hour)
 			ecrCache.Wait()
-			clients["ecr"] = &ECRClient{cache: ecrCache, cacheConfig: test.cache, authToken: []byte("u:p")}
+			clients["ecr"] = &ECRClient{cache: ecrCache, cacheConfig: test.cache, authToken: []byte("u:p"), backend: fb}
 
 			garCache := newTestCache(t)
 			garCache.SetWithTTL(ref, "", 1, time.Hour)
 			garCache.Wait()
-			clients["gar"] = &GARClient{cache: garCache, cacheConfig: test.cache, authToken: []byte("u:p")}
+			clients["gar"] = &GARClient{cache: garCache, cacheConfig: test.cache, authToken: []byte("u:p"), backend: fb}
 
 			for name, client := range clients {
 				assert.Equal(t, test.expFound, client.ImageExists(ctx, imageRef), name)
+			}
+			if test.expFound {
+				assert.Empty(t, fb.existsCalls, "a cached entry must not reach the backend")
+			} else {
+				assert.Len(t, fb.existsCalls, len(clients), "every lookup must reach the backend")
 			}
 		})
 	}

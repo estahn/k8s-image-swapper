@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 
+	"github.com/estahn/k8s-image-swapper/v2/pkg/backend"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/types"
 
-	ctypes "github.com/containers/image/v5/types"
+	ctypes "go.podman.io/image/v5/types"
 )
 
 // Client provides methods required to be implemented by the various target registry clients, e.g. ECR, Docker, Quay.
@@ -39,7 +41,8 @@ type AuthConfig struct {
 
 // NewClient returns a registry client ready for use without the need to specify an implementation.
 // cache controls how long the existence of an image in the registry is remembered.
-func NewClient(r config.Registry, cache config.Cache) (Client, error) {
+// imageBackend inspects and copies images; nil selects the default backend.
+func NewClient(r config.Registry, cache config.Cache, imageBackend backend.Backend) (Client, error) {
 	if err := config.CheckRegistryConfiguration(r); err != nil {
 		return nil, err
 	}
@@ -51,9 +54,11 @@ func NewClient(r config.Registry, cache config.Cache) (Client, error) {
 
 	switch registry {
 	case types.RegistryAWS:
-		return NewECRClient(r.AWS, cache)
+		return NewECRClient(r.AWS, cache, imageBackend)
 	case types.RegistryGCP:
-		return NewGARClient(r.GCP, cache)
+		return NewGARClient(r.GCP, cache, imageBackend)
+	case types.RegistryGeneric:
+		return NewGenericClient(r.Generic, cache, imageBackend)
 	default:
 		return nil, fmt.Errorf(`registry of type "%s" is not supported`, r.Type)
 	}
@@ -74,4 +79,24 @@ func GenerateDockerConfig(c Client) ([]byte, error) {
 	}
 
 	return dockerConfigJson, nil
+}
+
+// offlineBackend is the backend of the mock and dummy clients. It reports
+// every image as missing and fails every copy, without network access.
+type offlineBackend struct{}
+
+func (offlineBackend) Exists(context.Context, ctypes.ImageReference, backend.Credentials) (bool, error) {
+	return false, nil
+}
+
+func (offlineBackend) Copy(context.Context, ctypes.ImageReference, backend.Credentials, ctypes.ImageReference, backend.Credentials) error {
+	return errors.New("image copy is not available in mock registry clients")
+}
+
+// backendOrDefault returns b, or the default backend if b is nil.
+func backendOrDefault(b backend.Backend) backend.Backend {
+	if b == nil {
+		return backend.NewNative()
+	}
+	return b
 }

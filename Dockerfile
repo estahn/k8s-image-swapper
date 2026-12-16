@@ -1,12 +1,7 @@
-#FROM quay.io/skopeo/stable:v1.2.0 AS skopeo
-#FROM gcr.io/distroless/base-debian10
-#FROM debian:10
-#COPY --from=skopeo /usr/bin/skopeo /skopeo
-
-# TODO: Using alpine for now due to easier installation of skopeo
-#       Will use distroless after incorporating skopeo into the webhook directly
+# Images are copied in-process by the native image backend. skopeo stays in
+# the image as its fallback, installed from the pinned Alpine release.
 FROM alpine:3.25.0
-RUN ["apk", "add", "--no-cache", "--repository=http://dl-cdn.alpinelinux.org/alpine/edge/community", "skopeo>=1.2.0"]
+RUN ["apk", "add", "--no-cache", "skopeo"]
 
 COPY k8s-image-swapper /
 

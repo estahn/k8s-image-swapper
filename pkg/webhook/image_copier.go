@@ -5,9 +5,9 @@ import (
 	"errors"
 	"os"
 
-	"github.com/containers/image/v5/docker/reference"
-	ctypes "github.com/containers/image/v5/types"
 	"github.com/rs/zerolog/log"
+	"go.podman.io/image/v5/docker/reference"
+	ctypes "go.podman.io/image/v5/types"
 	corev1 "k8s.io/api/core/v1"
 )
 

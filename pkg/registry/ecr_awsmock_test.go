@@ -8,7 +8,8 @@
 //
 //	AWS_ENDPOINT_URL=http://127.0.0.1:5000 go test -tags awsmock -run AWSMock ./pkg/registry/...
 //
-// The image copy test also needs skopeo on the PATH and is skipped without it.
+// The image copy test runs with each image backend; its skopeo case needs
+// skopeo on the PATH and is skipped without it.
 package registry
 
 import (
@@ -30,7 +31,7 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
-	"github.com/containers/image/v5/transports/alltransports"
+	"github.com/estahn/k8s-image-swapper/v2/pkg/backend"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
 	"github.com/google/go-containerregistry/pkg/name"
 	ggcrregistry "github.com/google/go-containerregistry/pkg/registry"
@@ -38,6 +39,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.podman.io/image/v5/transports/alltransports"
 )
 
 const (
@@ -104,7 +106,7 @@ func newAWSMockECRClient(t *testing.T, cfg config.AWS) *ECRClient {
 	if cfg.ECROptions.ImageTagMutability == "" {
 		cfg.ECROptions.ImageTagMutability = "MUTABLE"
 	}
-	client, err := NewECRClient(cfg, config.Cache{TTL: config.DefaultCacheTTL, Jitter: config.DefaultCacheJitter})
+	client, err := NewECRClient(cfg, config.Cache{TTL: config.DefaultCacheTTL, Jitter: config.DefaultCacheJitter}, nil)
 	require.NoError(t, err)
 	t.Cleanup(client.scheduler.Stop)
 	return client
@@ -283,16 +285,15 @@ func startRegistry(t *testing.T) (string, *httptest.Server) {
 
 func TestAWSMockCopyImage(t *testing.T) {
 	setupAWSMock(t)
-	if _, err := exec.LookPath("skopeo"); err != nil {
-		t.Skip("skopeo not found on PATH")
-	}
 
 	src, srcSrv := startRegistry(t)
 	dst, dstSrv := startRegistry(t)
 
-	// skopeo runs as a separate process and must trust the registries'
-	// self-signed certificates. Go reads SSL_CERT_FILE for its system pool.
-	caBundle := filepath.Join(t.TempDir(), "ca.pem")
+	// The backends must trust the registries' self-signed certificates.
+	// skopeo runs as a separate process and reads SSL_CERT_FILE for its
+	// system pool; the native backend reads the CA files in its CertDir.
+	certDir := t.TempDir()
+	caBundle := filepath.Join(certDir, "ca.crt")
 	var pemCerts []byte
 	for _, srv := range []*httptest.Server{srcSrv, dstSrv} {
 		pemCerts = append(pemCerts, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})...)
@@ -310,29 +311,52 @@ func TestAWSMockCopyImage(t *testing.T) {
 
 	srcRef, err := alltransports.ParseImageName("docker://" + src + "/library/app:1.0")
 	require.NoError(t, err)
-	dstRef, err := alltransports.ParseImageName("docker://" + dst + "/docker.io/library/app:1.0")
-	require.NoError(t, err)
-
-	client := newAWSMockECRClient(t, config.AWS{})
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-
-	assert.False(t, client.ImageExists(ctx, dstRef), "image should not exist before the copy")
-
-	require.NoError(t, client.CopyImage(ctx, srcRef, "", dstRef, client.Credentials()))
-
-	assert.True(t, client.ImageExists(ctx, dstRef), "image should exist after the copy")
-
-	dstTag, err := name.NewTag(dst + "/docker.io/library/app:1.0")
-	require.NoError(t, err)
-	desc, err := remote.Head(dstTag, remote.WithTransport(dstSrv.Client().Transport))
-	require.NoError(t, err)
-	assert.Equal(t, wantDigest, desc.Digest)
-
-	// A failing copy surfaces skopeo's output in the error.
 	missingRef, err := alltransports.ParseImageName("docker://" + src + "/library/missing:1.0")
 	require.NoError(t, err)
-	err = client.CopyImage(ctx, missingRef, "", dstRef, "")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "stderr")
+
+	tests := []struct {
+		name     string
+		backend  backend.Backend
+		needs    string
+		errMatch string
+	}{
+		// A failing copy surfaces skopeo's output in the error.
+		{name: "skopeo", backend: backend.NewSkopeo(), needs: "skopeo", errMatch: "stderr"},
+		{name: "native", backend: &backend.Native{CertDir: certDir, MaxRetry: 1, RetryDelay: time.Millisecond}, errMatch: "library/missing:1.0"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.needs != "" {
+				if _, err := exec.LookPath(tt.needs); err != nil {
+					t.Skipf("%s not found on PATH", tt.needs)
+				}
+			}
+
+			repo := "/" + tt.name + "/docker.io/library/app:1.0"
+			dstRef, err := alltransports.ParseImageName("docker://" + dst + repo)
+			require.NoError(t, err)
+
+			client := newAWSMockECRClient(t, config.AWS{})
+			client.backend = tt.backend
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+
+			assert.False(t, client.ImageExists(ctx, dstRef), "image should not exist before the copy")
+
+			require.NoError(t, client.CopyImage(ctx, srcRef, "", dstRef, client.Credentials()))
+
+			assert.True(t, client.ImageExists(ctx, dstRef), "image should exist after the copy")
+
+			dstTag, err := name.NewTag(dst + repo)
+			require.NoError(t, err)
+			desc, err := remote.Head(dstTag, remote.WithTransport(dstSrv.Client().Transport))
+			require.NoError(t, err)
+			assert.Equal(t, wantDigest, desc.Digest)
+
+			err = client.CopyImage(ctx, missingRef, "", dstRef, "")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.errMatch)
+		})
+	}
 }
