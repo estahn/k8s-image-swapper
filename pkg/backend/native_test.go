@@ -169,6 +169,10 @@ func TestNativeSystemContext(t *testing.T) {
 
 	sc = n.systemContext(Credentials{})
 	assert.Equal(t, &ctypes.DockerAuthConfig{}, sc.DockerAuthConfig, "no credentials means anonymous access")
+	assert.Equal(t, ctypes.OptionalBoolUndefined, sc.DockerInsecureSkipTLSVerify)
+
+	sc = n.systemContext(Credentials{InsecureSkipTLSVerify: true})
+	assert.Equal(t, ctypes.OptionalBoolTrue, sc.DockerInsecureSkipTLSVerify)
 }
 
 func TestIsNotFound(t *testing.T) {

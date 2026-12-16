@@ -128,6 +128,27 @@ Registries are described with an AWS account ID and region, mostly to construct 
             accountId: 234567890
             region: us-east-1
     ```
+
+#### Generic
+
+Any other registry that accepts a username and password, e.g. Harbor, Azure Container Registry or Quay, can be added as a `generic` source registry.
+Its credentials are used to pull images from it when the Pod does not provide an `imagePullSecret` for it.
+
+* `domain`: the registry host, with a port if needed, e.g. `registry.example.com:5000`. No scheme or path.
+* `username` and `password`: the credentials. Leave both out for anonymous access.
+* `passwordFile`: read the password from a file instead, e.g. a mounted Kubernetes secret.
+
+!!! example
+    ```yaml
+    source:
+      registries:
+        - type: generic
+          generic:
+            domain: harbor.example.com
+            username: robot$k8s-image-swapper
+            passwordFile: /var/run/secrets/harbor/password
+    ```
+
 ### Filters
 
 Filters provide control over what pods will be processed.
@@ -255,4 +276,26 @@ The GCP location, projectId, and repositoryId are used to constrct the GCP Artif
         location: us-central1
         projectId: gcp-project-123
         repositoryId: main
+    ```
+
+### Generic
+
+The option `target.generic` mirrors images into any registry that implements the OCI distribution API and accepts a username and password.
+The registry must create repositories on push, which most do; k8s-image-swapper does not create them.
+
+* `domain`: the registry host, with a port if needed, e.g. `registry.example.com:5000`. No scheme or path.
+* `username` and `password`: the credentials. Leave both out for anonymous access.
+* `passwordFile`: read the password from a file instead, e.g. a mounted Kubernetes secret. Use either `password` or `passwordFile`.
+* `insecureSkipTLSVerify` (default: `false`): do not verify the registry's TLS certificate. Only use this for testing.
+
+Pods pull the swapped images from the target registry with their own credentials, so make sure they can, e.g. with an `imagePullSecret`.
+
+!!! example
+    ```yaml
+    target:
+      type: generic
+      generic:
+        domain: harbor.example.com
+        username: robot$k8s-image-swapper
+        passwordFile: /var/run/secrets/harbor/password
     ```

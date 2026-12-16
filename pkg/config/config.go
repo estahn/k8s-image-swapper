@@ -103,9 +103,10 @@ type Source struct {
 }
 
 type Registry struct {
-	Type string `yaml:"type"`
-	AWS  AWS    `yaml:"aws"`
-	GCP  GCP    `yaml:"gcp"`
+	Type    string  `yaml:"type"`
+	AWS     AWS     `yaml:"aws"`
+	GCP     GCP     `yaml:"gcp"`
+	Generic Generic `yaml:"generic"`
 }
 
 type AWS struct {
@@ -120,6 +121,21 @@ type GCP struct {
 	Location     string `yaml:"location"`
 	ProjectID    string `yaml:"projectId"`
 	RepositoryID string `yaml:"repositoryId"`
+}
+
+// Generic describes a registry that implements the OCI distribution API and
+// authenticates with a username and password.
+type Generic struct {
+	// Domain is the registry host, with a port if needed, e.g. "registry.example.com:5000".
+	Domain string `yaml:"domain"`
+	// Username and Password authenticate against the registry. Without a
+	// username the registry is accessed anonymously.
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+	// PasswordFile is read instead of Password, e.g. a mounted Kubernetes secret.
+	PasswordFile string `yaml:"passwordFile"`
+	// InsecureSkipTLSVerify disables TLS certificate verification for the registry.
+	InsecureSkipTLSVerify bool `yaml:"insecureSkipTLSVerify"`
 }
 
 type ECROptions struct {
@@ -200,6 +216,19 @@ func CheckRegistryConfiguration(r Registry) error {
 		}
 		if r.GCP.RepositoryID == "" {
 			return errorWithType(`requires a field "repositoryId"`)
+		}
+	case types.RegistryGeneric:
+		if r.Generic.Domain == "" {
+			return errorWithType(`requires a field "domain"`)
+		}
+		if strings.Contains(r.Generic.Domain, "/") {
+			return errorWithType(`requires "domain" to be a host name with an optional port, without a scheme or path`)
+		}
+		if r.Generic.Password != "" && r.Generic.PasswordFile != "" {
+			return errorWithType(`accepts only one of "password" and "passwordFile"`)
+		}
+		if r.Generic.Username == "" && (r.Generic.Password != "" || r.Generic.PasswordFile != "") {
+			return errorWithType(`requires a field "username" when a password is set`)
 		}
 	}
 

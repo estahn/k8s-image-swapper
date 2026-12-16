@@ -57,6 +57,8 @@ func NewClient(r config.Registry, cache config.Cache, imageBackend backend.Backe
 		return NewECRClient(r.AWS, cache, imageBackend)
 	case types.RegistryGCP:
 		return NewGARClient(r.GCP, cache, imageBackend)
+	case types.RegistryGeneric:
+		return NewGenericClient(r.Generic, cache, imageBackend)
 	default:
 		return nil, fmt.Errorf(`registry of type "%s" is not supported`, r.Type)
 	}

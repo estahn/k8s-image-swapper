@@ -88,6 +88,11 @@ func TestCredArgs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"--no-creds"}, args)
 	cleanup()
+
+	args, cleanup, err = credArgs(Credentials{InsecureSkipTLSVerify: true}, ref, "dest-")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"--dest-no-creds", "--dest-tls-verify=false"}, args)
+	cleanup()
 }
 
 func TestSkopeoExists(t *testing.T) {

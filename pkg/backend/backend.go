@@ -11,12 +11,14 @@ import (
 )
 
 // Credentials selects how a backend authenticates against a registry.
-// When both fields are empty the registry is accessed anonymously.
+// When AuthFile and Creds are empty the registry is accessed anonymously.
 type Credentials struct {
 	// AuthFile is the path of a containers auth file (the docker config.json format).
 	AuthFile string
 	// Creds is "USERNAME[:PASSWORD]" for the registry.
 	Creds string
+	// InsecureSkipTLSVerify disables TLS certificate verification for the registry.
+	InsecureSkipTLSVerify bool
 }
 
 // Backend inspects and copies images.
