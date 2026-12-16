@@ -10,8 +10,8 @@ import (
 	"time"
 
 	artifactregistry "cloud.google.com/go/artifactregistry/apiv1"
-	"github.com/containers/image/v5/docker/reference"
-	ctypes "github.com/containers/image/v5/types"
+	"go.podman.io/image/v5/docker/reference"
+	ctypes "go.podman.io/image/v5/types"
 	"github.com/dgraph-io/ristretto"
 	"github.com/estahn/k8s-image-swapper/pkg/config"
 	"github.com/go-co-op/gocron"

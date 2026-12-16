@@ -9,7 +9,7 @@ import (
 	"github.com/estahn/k8s-image-swapper/pkg/config"
 	"github.com/estahn/k8s-image-swapper/pkg/types"
 
-	ctypes "github.com/containers/image/v5/types"
+	ctypes "go.podman.io/image/v5/types"
 )
 
 // Client provides methods required to be implemented by the various target registry clients, e.g. ECR, Docker, Quay.

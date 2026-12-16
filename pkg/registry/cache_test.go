@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/containers/image/v5/transports/alltransports"
+	"go.podman.io/image/v5/transports/alltransports"
 	"github.com/dgraph-io/ristretto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
