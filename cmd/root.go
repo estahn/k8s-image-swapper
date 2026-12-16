@@ -68,12 +68,18 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 		//metricsRec := metrics.NewPrometheus(promReg)
 		log.Trace().Interface("config", cfg).Msg("config")
 
-		imageBackend, err := backend.New(cfg.ImageBackend, backend.Options{Architectures: cfg.ImageCopyArchitectures})
+		imageBackend, err := backend.New(cfg.ImageBackend, backend.Options{
+			Architectures: cfg.ImageCopyArchitectures,
+			PolicyFile:    cfg.ImageVerification.PolicyFile,
+			RegistriesDir: cfg.ImageVerification.RegistriesDir,
+		})
 		if err != nil {
 			log.Err(err).Msg("invalid imageBackend setting")
 			os.Exit(1)
 		}
-		log.Info().Str("imageBackend", cfg.ImageBackend).Strs("imageCopyArchitectures", cfg.ImageCopyArchitectures).Msg("image backend selected")
+		log.Info().Str("imageBackend", cfg.ImageBackend).Strs("imageCopyArchitectures", cfg.ImageCopyArchitectures).
+			Str("policyFile", cfg.ImageVerification.PolicyFile).Str("registriesDir", cfg.ImageVerification.RegistriesDir).
+			Msg("image backend selected")
 
 		// Create registry clients for source registries
 		sourceRegistryClients := []registry.Client{}
