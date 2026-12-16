@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -61,12 +62,9 @@ func (r *ImagePullSecretsResult) AuthFile() (*os.File, error) {
 		return nil, err
 	}
 
-	if _, err := tmpfile.Write(r.Aggregate); err != nil {
-		_ = tmpfile.Close()
-		_ = os.Remove(tmpfile.Name())
-		return nil, err
-	}
-	if err := tmpfile.Close(); err != nil {
+	_, writeErr := tmpfile.Write(r.Aggregate)
+	closeErr := tmpfile.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
 		_ = os.Remove(tmpfile.Name())
 		return nil, err
 	}
