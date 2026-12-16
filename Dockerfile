@@ -1,6 +1,7 @@
-# Images are copied in-process by the native image backend, so the image no
-# longer needs skopeo. Alpine provides the CA certificates and /tmp.
+# Images are copied in-process by the native image backend. skopeo stays in
+# the image as its fallback, installed from the pinned Alpine release.
 FROM alpine:3.25.0
+RUN ["apk", "add", "--no-cache", "skopeo"]
 
 COPY k8s-image-swapper /
 

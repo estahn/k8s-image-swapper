@@ -40,7 +40,7 @@ func New(name string) (Backend, error) {
 	case NameSkopeo:
 		s := NewSkopeo()
 		if _, err := exec.LookPath(s.Binary); err != nil {
-			return nil, fmt.Errorf("image backend %q needs the skopeo binary, which the k8s-image-swapper image no longer ships: %w", name, err)
+			return nil, fmt.Errorf("image backend %q needs the skopeo binary: %w", name, err)
 		}
 		return s, nil
 	case NameNative:

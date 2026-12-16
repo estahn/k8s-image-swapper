@@ -55,11 +55,14 @@ The option `imageBackend` (default: `native`) selects how images are inspected a
 * `native`: inspects and copies images inside the webhook process with the
             [go.podman.io/image](https://github.com/podman-container-tools/container-libs) library, which skopeo is built on.
             Credentials stay in memory and no extra process is started.
-* `skopeo`: runs the [skopeo](https://github.com/containers/skopeo) binary for every lookup and copy, as versions before 2.0 did.
-            Registry credentials are passed to it on the command line.
-            The k8s-image-swapper image no longer ships skopeo, so this needs an image of your own that adds it to the `PATH`.
+* `skopeo`: runs the [skopeo](https://github.com/containers/skopeo) binary, which the image still ships, for every lookup and copy,
+            as versions before 2.0 did. Registry credentials are handed to it in a temporary auth file that only the webhook can read,
+            never on the command line.
 
-Both copy all architectures of an image and do not verify image signatures.
+There is no automatic fallback between the two. If the native backend causes problems, switch back to `skopeo` and
+[open an issue](https://github.com/estahn/k8s-image-swapper/issues) so it can be fixed.
+
+Both backends copy all architectures of an image and do not verify image signatures.
 
 !!! example
     ```yaml
