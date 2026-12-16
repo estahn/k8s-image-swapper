@@ -61,6 +61,11 @@ type Config struct {
 	ImageCopyPolicy         string        `yaml:"imageCopyPolicy" validate:"oneof=delayed immediate force none"`
 	ImageCopyDeadline       time.Duration `yaml:"imageCopyDeadline"`
 	ImageCopySkipRegistries []string      `yaml:"imageCopySkipRegistries"`
+	// ImageReplicatedRegistries lists source registries whose images are
+	// already replicated into the target registry under the same repository
+	// path, e.g. by ECR cross-region replication. Their images are swapped to
+	// the replica and never copied.
+	ImageReplicatedRegistries []string `yaml:"imageReplicatedRegistries"`
 	// ImageRefreshInterval is how often an image given by tag, e.g. "latest",
 	// is checked for a newer version in its source registry once it has been
 	// copied. Zero turns the check off. Pods with imagePullPolicy Always are

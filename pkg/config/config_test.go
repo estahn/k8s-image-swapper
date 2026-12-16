@@ -325,6 +325,21 @@ imageCopySkipRegistries:
 			},
 		},
 		{
+			name: "should render image replicated registries",
+			cfg: `
+imageReplicatedRegistries:
+  - 123456789012.dkr.ecr.eu-west-1.amazonaws.com
+`,
+			expCfg: Config{
+				Cache:                     defaultCache,
+				ImageBackend:              DefaultImageBackend,
+				ImageSwapPolicy:           DefaultImageSwapPolicy,
+				ImageCopyPolicy:           DefaultImageCopyPolicy,
+				Target:                    defaultTarget,
+				ImageReplicatedRegistries: []string{"123456789012.dkr.ecr.eu-west-1.amazonaws.com"},
+			},
+		},
+		{
 			name: "should render image copy architectures",
 			cfg: `
 imageCopyArchitectures:

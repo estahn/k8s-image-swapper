@@ -80,6 +80,16 @@ func ImageCopySkipRegistries(registries []string) Option {
 	}
 }
 
+// ImageReplicatedRegistries allows to pass the imageReplicatedRegistries option.
+// Images from these source registries are already replicated into the target
+// registry under the same repository path, e.g. by ECR cross-region
+// replication. They are swapped to the replica and never copied.
+func ImageReplicatedRegistries(registries []string) Option {
+	return func(swapper *ImageSwapper) {
+		swapper.imageReplicatedRegistries = normalizeRegistries(registries)
+	}
+}
+
 // normalizeRegistries lowercases the registry domains and maps the Docker Hub
 // aliases to docker.io, the domain image references are normalized to.
 func normalizeRegistries(registries []string) []string {
@@ -139,6 +149,9 @@ type ImageSwapper struct {
 	createRepository bool
 
 	imageCopySkipRegistries []string
+	// imageReplicatedRegistries are source registries whose images the target
+	// registry already holds under the same repository path.
+	imageReplicatedRegistries []string
 
 	// copySignatures copies the cosign signatures, attestations and SBOMs of
 	// an image along with it.
@@ -169,13 +182,14 @@ func NewImageSwapper(registryClient registry.Client, imagePullSecretProvider sec
 // NewImageSwapperWithOpts returns a configured ImageSwapper instance
 func NewImageSwapperWithOpts(registryClient registry.Client, opts ...Option) kwhmutating.Mutator {
 	swapper := &ImageSwapper{
-		registryClient:          registryClient,
-		imagePullSecretProvider: secrets.NewDummyImagePullSecretsProvider(),
-		filters:                 []config.JMESPathFilter{},
-		imageSwapPolicy:         types.ImageSwapPolicyExists,
-		imageCopyPolicy:         types.ImageCopyPolicyDelayed,
-		createRepository:        true,
-		imageCopySkipRegistries: []string{},
+		registryClient:            registryClient,
+		imagePullSecretProvider:   secrets.NewDummyImagePullSecretsProvider(),
+		filters:                   []config.JMESPathFilter{},
+		imageSwapPolicy:           types.ImageSwapPolicyExists,
+		imageCopyPolicy:           types.ImageCopyPolicyDelayed,
+		createRepository:          true,
+		imageCopySkipRegistries:   []string{},
+		imageReplicatedRegistries: []string{},
 	}
 
 	for _, opt := range opts {
@@ -285,7 +299,16 @@ func (p *ImageSwapper) Mutate(ctx context.Context, ar *kwhmodel.AdmissionReview,
 				continue
 			}
 
-			targetRef := p.targetRef(srcRef)
+			replicated := matchesRegistry(srcRef, p.imageReplicatedRegistries)
+			var targetRef ctypes.ImageReference
+			if replicated {
+				targetRef = p.replicaRef(srcRef)
+			} else {
+				targetRef = p.targetRef(srcRef)
+			}
+			if targetRef == nil {
+				continue
+			}
 			targetImage := targetRef.DockerReference().String()
 
 			// An image given by tag and digest is copied to the tag, so it is
@@ -299,7 +322,9 @@ func (p *ImageSwapper) Mutate(ctx context.Context, ar *kwhmodel.AdmissionReview,
 				}
 			}
 
-			if p.skipCopy(srcRef) {
+			if replicated {
+				log.Ctx(lctx).Debug().Str("registry", reference.Domain(srcRef.DockerReference())).Msg("skip copy due to source registry being in imageReplicatedRegistries")
+			} else if p.skipCopy(srcRef) {
 				log.Ctx(lctx).Debug().Str("registry", reference.Domain(srcRef.DockerReference())).Msg("skip copy due to source registry being in imageCopySkipRegistries")
 			} else {
 				p.copyImage(lctx, pod, container, srcRef, targetRef, targetTagRef)
@@ -328,8 +353,13 @@ func (p *ImageSwapper) Mutate(ctx context.Context, ar *kwhmodel.AdmissionReview,
 
 // skipCopy returns true if the source registry of the image is listed in imageCopySkipRegistries
 func (p *ImageSwapper) skipCopy(srcRef ctypes.ImageReference) bool {
+	return matchesRegistry(srcRef, p.imageCopySkipRegistries)
+}
+
+// matchesRegistry returns true if the registry domain of the image is one of registries
+func matchesRegistry(srcRef ctypes.ImageReference, registries []string) bool {
 	domain := reference.Domain(srcRef.DockerReference())
-	for _, registry := range p.imageCopySkipRegistries {
+	for _, registry := range registries {
 		if strings.EqualFold(domain, registry) {
 			return true
 		}
@@ -419,6 +449,29 @@ func (p *ImageSwapper) targetRef(srcRef ctypes.ImageReference) ctypes.ImageRefer
 	ref, err := alltransports.ParseImageName("docker://" + targetImage)
 	if err != nil {
 		log.Warn().Msgf("invalid target name %s: %v", targetImage, err)
+	}
+
+	return ref
+}
+
+// replicaRef returns the image in the target registry that a registry in
+// imageReplicatedRegistries replicates srcRef to: the same repository path,
+// tag and digest under the target registry instead of the source domain.
+func (p *ImageSwapper) replicaRef(srcRef ctypes.ImageReference) ctypes.ImageReference {
+	named := srcRef.DockerReference()
+	path := reference.Path(named)
+	if tagged, ok := named.(reference.Tagged); ok {
+		path += ":" + tagged.Tag()
+	}
+	if digested, ok := named.(reference.Digested); ok {
+		path += "@" + digested.Digest().String()
+	}
+	replicaImage := fmt.Sprintf("%s/%s", p.registryClient.Endpoint(), path)
+
+	ref, err := alltransports.ParseImageName("docker://" + replicaImage)
+	if err != nil {
+		log.Warn().Msgf("invalid replica name %s: %v", replicaImage, err)
+		return nil
 	}
 
 	return ref

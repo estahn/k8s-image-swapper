@@ -121,6 +121,7 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 			webhook.ImageCopyDeadline(imageCopyDeadline),
 			webhook.CreateRepository(cfg.Target.CreateRepository),
 			webhook.ImageCopySkipRegistries(cfg.ImageCopySkipRegistries),
+			webhook.ImageReplicatedRegistries(cfg.ImageReplicatedRegistries),
 			webhook.ImageRefreshInterval(cfg.ImageRefreshInterval),
 			webhook.ImageCopySignatures(cfg.ImageCopySignatures),
 		)

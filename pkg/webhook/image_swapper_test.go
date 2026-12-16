@@ -479,6 +479,72 @@ func TestImageSwapper_ImageCopySkipRegistries_Mutate(t *testing.T) {
 	}
 }
 
+// TestImageSwapper_ImageReplicatedRegistries_Mutate tests that images from registries in
+// imageReplicatedRegistries are swapped to the same repository path in the target
+// registry, e.g. an ECR cross-region replica, and never copied
+func TestImageSwapper_ImageReplicatedRegistries_Mutate(t *testing.T) {
+	const target = "us-central1-docker.pkg.dev/gcp-project-123/main"
+	const digest = "sha256:9bba603b99bf25f6d117cf1235b6598c16033ad027b143c90fa5b3cc583c5713"
+
+	copied := `[
+		{"op":"replace","path":"/spec/initContainers/0/image","value":"` + target + `/docker.io/library/init-container:latest"},
+		{"op":"replace","path":"/spec/containers/0/image","value":"` + target + `/docker.io/library/nginx:latest"},
+		{"op":"replace","path":"/spec/containers/1/image","value":"` + target + `/k8s.gcr.io/ingress-nginx/controller:v0.43.0@` + digest + `"},
+		{"op":"replace","path":"/spec/containers/2/image","value":"` + target + `/123456789.dkr.ecr.ap-southeast-2.amazonaws.com/k8s.gcr.io/ingress-nginx/controller:v0.43.0@` + digest + `"}
+	]`
+	replicaECR := `[
+		{"op":"replace","path":"/spec/initContainers/0/image","value":"` + target + `/docker.io/library/init-container:latest"},
+		{"op":"replace","path":"/spec/containers/0/image","value":"` + target + `/docker.io/library/nginx:latest"},
+		{"op":"replace","path":"/spec/containers/1/image","value":"` + target + `/k8s.gcr.io/ingress-nginx/controller:v0.43.0@` + digest + `"},
+		{"op":"replace","path":"/spec/containers/2/image","value":"` + target + `/k8s.gcr.io/ingress-nginx/controller:v0.43.0@` + digest + `"}
+	]`
+	replicaDockerHub := `[
+		{"op":"replace","path":"/spec/initContainers/0/image","value":"` + target + `/library/init-container:latest"},
+		{"op":"replace","path":"/spec/containers/0/image","value":"` + target + `/library/nginx:latest"},
+		{"op":"replace","path":"/spec/containers/1/image","value":"` + target + `/k8s.gcr.io/ingress-nginx/controller:v0.43.0@` + digest + `"},
+		{"op":"replace","path":"/spec/containers/2/image","value":"` + target + `/123456789.dkr.ecr.ap-southeast-2.amazonaws.com/k8s.gcr.io/ingress-nginx/controller:v0.43.0@` + digest + `"}
+	]`
+
+	tests := []struct {
+		name       string
+		replicated []string
+		expected   string
+		expCopies  uint64
+	}{
+		{name: "no replicated registries", replicated: nil, expected: copied, expCopies: 4},
+		{name: "replicated ECR registry", replicated: []string{"123456789.dkr.ecr.ap-southeast-2.amazonaws.com"}, expected: replicaECR, expCopies: 3},
+		{name: "matching ignores case", replicated: []string{"123456789.DKR.ECR.ap-southeast-2.amazonaws.com"}, expected: replicaECR, expCopies: 3},
+		{name: "Docker Hub by its alias", replicated: []string{"index.docker.io"}, expected: replicaDockerHub, expCopies: 2},
+		{name: "repository paths do not match", replicated: []string{"123456789.dkr.ecr.ap-southeast-2.amazonaws.com/k8s.gcr.io"}, expected: copied, expCopies: 4},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			registryClient, _ := registry.NewMockGARClient(nil, target)
+
+			admissionReview, _ := readAdmissionReviewFromFile("admissionreview-simple.json")
+			admissionReviewModel := model.NewAdmissionReviewV1(admissionReview)
+
+			copier := pond.New(1, 1)
+			wh, err := NewImageSwapperWebhookWithOpts(
+				registryClient,
+				Copier(copier),
+				ImageSwapPolicy(types.ImageSwapPolicyAlways),
+				ImageReplicatedRegistries(test.replicated),
+			)
+			assert.NoError(t, err, "NewImageSwapperWebhookWithOpts executed without errors")
+
+			resp, err := wh.Review(context.TODO(), admissionReviewModel)
+			assert.NoError(t, err, "Webhook executed without errors")
+
+			assertPatchOpsMatch(t, test.expected, resp.(*model.MutatingAdmissionResponse).JSONPatchPatch)
+			assert.Nil(t, resp.(*model.MutatingAdmissionResponse).Warnings)
+
+			assert.Equal(t, test.expCopies, copier.SubmittedTasks())
+		})
+	}
+}
+
 func TestNormalizeRegistries(t *testing.T) {
 	assert.Equal(t,
 		[]string{"docker.io", "docker.io", "quay.io", "registry.k8s.io"},

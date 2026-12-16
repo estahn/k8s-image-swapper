@@ -121,6 +121,41 @@ Things to keep in mind:
 * With `always`, a skipped registry without a matching pull through cache rule ends in `ImagePullBackOff`.
 * Don't let k8s-image-swapper copy into pull through cache repositories. AWS doesn't support pushing to them.
 
+## ImageReplicatedRegistries
+
+The option `imageReplicatedRegistries` (default: empty) lists source registries whose images the target registry already holds
+under the same repository path, for example through
+[ECR cross-region replication](https://docs.aws.amazon.com/AmazonECR/latest/userguide/replication.html).
+Their images are swapped to the replica in the target registry and never copied.
+Images from all other registries are copied as usual.
+
+With the target registry in `us-east-1` and this configuration,
+`123456789012.dkr.ecr.eu-west-1.amazonaws.com/app:42` is swapped to `123456789012.dkr.ecr.us-east-1.amazonaws.com/app:42`.
+Without the option, it would be copied to `123456789012.dkr.ecr.us-east-1.amazonaws.com/123456789012.dkr.ecr.eu-west-1.amazonaws.com/app:42`.
+
+!!! example
+    ```yaml
+    imageSwapPolicy: exists
+    imageReplicatedRegistries:
+      - 123456789012.dkr.ecr.eu-west-1.amazonaws.com
+
+    target:
+      type: aws
+      aws:
+        accountId: "123456789012"
+        region: us-east-1
+    ```
+
+Entries are matched against the registry domain of the image in the same way as [`imageCopySkipRegistries`](#imagecopyskipregistries).
+
+Things to keep in mind:
+
+* The replica is the target registry with the source domain left out, so `target.aws.prefix` is added to it as well.
+  Leave the prefix empty unless the replicated repositories carry it too.
+* Use `imageSwapPolicy: exists`. A pod is then swapped once replication has reached the target registry, and keeps
+  the source image until then. With `always`, a pod started before the image is replicated ends in `ImagePullBackOff`.
+* A filter that excludes the source registry also excludes its images from the swap. Remove such a filter.
+
 ## ImageBackend
 
 The option `imageBackend` (default: `native`) selects how images are inspected and copied.
