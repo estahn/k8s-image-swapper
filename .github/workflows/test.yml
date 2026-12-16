@@ -41,6 +41,10 @@ jobs:
       uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
       with:
         version: latest
+        # Build golangci-lint from source with the Go toolchain set up above.
+        # Release binaries are built with an older Go and refuse to lint code
+        # that targets a newer Go version than their own.
+        install-mode: goinstall
         args: --timeout=5m
 
   test:
