@@ -52,6 +52,10 @@ This option only applies for `immediate` and `force` image copy strategies.
 
 The option `imageBackend` (default: `native`) selects how images are inspected and copied.
 
+!!! warning "Breaking change in 2.0"
+    Before 2.0, k8s-image-swapper always used skopeo. Since 2.0 the default is `native`.
+    To keep the old behaviour, set `imageBackend: skopeo`.
+
 * `native`: inspects and copies images inside the webhook process with the
             [go.podman.io/image](https://github.com/podman-container-tools/container-libs) library, which skopeo is built on.
             Credentials stay in memory and no extra process is started.
