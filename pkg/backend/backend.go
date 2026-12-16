@@ -4,6 +4,7 @@ package backend
 
 import (
 	"context"
+	"fmt"
 
 	ctypes "go.podman.io/image/v5/types"
 )
@@ -24,4 +25,22 @@ type Backend interface {
 	Exists(ctx context.Context, ref ctypes.ImageReference, creds Credentials) (bool, error)
 	// Copy copies the image, all architectures included, from src to dest.
 	Copy(ctx context.Context, src ctypes.ImageReference, srcCreds Credentials, dest ctypes.ImageReference, destCreds Credentials) error
+}
+
+// Names of the backends accepted by New.
+const (
+	NameSkopeo = "skopeo"
+	NameNative = "native"
+)
+
+// New returns the backend with the given name.
+func New(name string) (Backend, error) {
+	switch name {
+	case NameSkopeo:
+		return NewSkopeo(), nil
+	case NameNative:
+		return NewNative(), nil
+	default:
+		return nil, fmt.Errorf("unknown image backend %q, valid backends: %s, %s", name, NameNative, NameSkopeo)
+	}
 }

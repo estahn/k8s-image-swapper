@@ -39,7 +39,8 @@ func TestConfigParses(t *testing.T) {
 			name: "should render empty config with defaults",
 			cfg:  "",
 			expCfg: Config{
-				Cache: defaultCache,
+				Cache:        defaultCache,
+				ImageBackend: DefaultImageBackend,
 				Target: Registry{
 					Type: "aws",
 					AWS: AWS{
@@ -65,7 +66,8 @@ source:
     - jmespath: "obj.metadata.namespace != 'playground'"
 `,
 			expCfg: Config{
-				Cache: defaultCache,
+				Cache:        defaultCache,
+				ImageBackend: DefaultImageBackend,
 				Target: Registry{
 					Type: "aws",
 					AWS: AWS{
@@ -105,7 +107,8 @@ target:
           value: B
 `,
 			expCfg: Config{
-				Cache: defaultCache,
+				Cache:        defaultCache,
+				ImageBackend: DefaultImageBackend,
 				Target: Registry{
 					Type: "aws",
 					AWS: AWS{
@@ -150,7 +153,8 @@ source:
         region: "us-east-1"
 `,
 			expCfg: Config{
-				Cache: defaultCache,
+				Cache:        defaultCache,
+				ImageBackend: DefaultImageBackend,
 				Target: Registry{
 					Type: "aws",
 					AWS: AWS{
@@ -191,8 +195,9 @@ cache:
   jitter: 10m
 `,
 			expCfg: Config{
-				Cache:  Cache{TTL: time.Hour, Jitter: 10 * time.Minute},
-				Target: defaultTarget,
+				Cache:        Cache{TTL: time.Hour, Jitter: 10 * time.Minute},
+				ImageBackend: DefaultImageBackend,
+				Target:       defaultTarget,
 			},
 		},
 		{
@@ -202,8 +207,9 @@ cache:
   ttl: 0s
 `,
 			expCfg: Config{
-				Cache:  Cache{TTL: 0, Jitter: DefaultCacheJitter},
-				Target: defaultTarget,
+				Cache:        Cache{TTL: 0, Jitter: DefaultCacheJitter},
+				ImageBackend: DefaultImageBackend,
+				Target:       defaultTarget,
 			},
 		},
 		{
@@ -223,7 +229,8 @@ target:
           value: B
 `,
 			expCfg: Config{
-				Cache: defaultCache,
+				Cache:        defaultCache,
+				ImageBackend: DefaultImageBackend,
 				Target: Registry{
 					Type: "aws",
 					AWS: AWS{
@@ -251,6 +258,28 @@ target:
 						},
 					},
 				},
+			},
+		},
+		{
+			name: "should render native image backend",
+			cfg:  `imageBackend: native`,
+			expCfg: Config{
+				Target: Registry{
+					Type: "aws",
+					AWS: AWS{
+						ECROptions: ECROptions{
+							ImageTagMutability: "MUTABLE",
+							ImageScanningConfiguration: ImageScanningConfiguration{
+								ImageScanOnPush: true,
+							},
+							EncryptionConfiguration: EncryptionConfiguration{
+								EncryptionType: "AES256",
+							},
+						},
+					},
+				},
+				Cache:        defaultCache,
+				ImageBackend: "native",
 			},
 		},
 	}

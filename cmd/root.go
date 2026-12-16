@@ -64,7 +64,12 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 		//metricsRec := metrics.NewPrometheus(promReg)
 		log.Trace().Interface("config", cfg).Msg("config")
 
-		imageBackend := backend.NewSkopeo()
+		imageBackend, err := backend.New(cfg.ImageBackend)
+		if err != nil {
+			log.Err(err).Msg("invalid imageBackend setting")
+			os.Exit(1)
+		}
+		log.Info().Str("imageBackend", cfg.ImageBackend).Msg("image backend selected")
 
 		// Create registry clients for source registries
 		sourceRegistryClients := []registry.Client{}

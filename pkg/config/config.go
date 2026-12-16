@@ -34,6 +34,9 @@ import (
 
 const DefaultImageCopyDeadline = 8 * time.Second
 
+// DefaultImageBackend is the image backend used when none is configured.
+const DefaultImageBackend = "skopeo"
+
 const (
 	// DefaultCacheTTL is how long the existence of an image in the target registry is remembered.
 	DefaultCacheTTL = 24 * time.Hour
@@ -53,6 +56,10 @@ type Config struct {
 	ImageCopyDeadline time.Duration `yaml:"imageCopyDeadline"`
 
 	Cache Cache `yaml:"cache"`
+
+	// ImageBackend selects how images are inspected and copied: "skopeo" runs
+	// the skopeo binary, "native" uses the go.podman.io/image library in-process.
+	ImageBackend string `yaml:"imageBackend" validate:"oneof=native skopeo"`
 
 	Source Source   `yaml:"source"`
 	Target Registry `yaml:"target"`
@@ -207,4 +214,5 @@ func SetViperDefaults(v *viper.Viper) {
 	v.SetDefault("Target.AWS.ECROptions.EncryptionConfiguration.EncryptionType", "AES256")
 	v.SetDefault("Cache.TTL", DefaultCacheTTL)
 	v.SetDefault("Cache.Jitter", DefaultCacheJitter)
+	v.SetDefault("ImageBackend", DefaultImageBackend)
 }

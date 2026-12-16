@@ -45,7 +45,7 @@ jobs:
         # Release binaries are built with an older Go and refuse to lint code
         # that targets a newer Go version than their own.
         install-mode: goinstall
-        args: --timeout=5m
+        args: --timeout=5m --build-tags=containers_image_openpgp
 
   test:
     name: Test
@@ -76,7 +76,7 @@ jobs:
           ${{ runner.os }}-go-
 
     - name: Test
-      run: go test -coverprofile cover.out ./...
+      run: go test -tags containers_image_openpgp -coverprofile cover.out ./...
 
     - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
       with:

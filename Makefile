@@ -8,6 +8,11 @@ AWSMOCK_CONTAINER?=k8s-image-swapper-awsmock
 .PHONY: help $(MAKECMDGOALS)
 .DEFAULT_GOAL := help
 
+# containers_image_openpgp builds go.podman.io/image with its pure Go OpenPGP
+# code instead of gpgme, which needs cgo and libgpgme. Every go build, test and
+# lint of this module must set it.
+GO_TAGS?=containers_image_openpgp
+
 export GO111MODULE := on
 export GOPROXY = https://proxy.golang.org,direct
 
@@ -19,7 +24,7 @@ setup: ## Install dependencies
 	go mod tidy
 
 test: ## Run tests
-	LC_ALL=C go test $(TEST_OPTIONS) -failfast -race -coverpkg=./... -covermode=atomic -coverprofile=coverage.txt $(SOURCE_FILES) -run $(TEST_PATTERN) -timeout=5m
+	LC_ALL=C go test -tags $(GO_TAGS) $(TEST_OPTIONS) -failfast -race -coverpkg=./... -covermode=atomic -coverprofile=coverage.txt $(SOURCE_FILES) -run $(TEST_PATTERN) -timeout=5m
 
 cover: test ## Run tests and open coverage report
 	go tool cover -html=coverage.txt
@@ -28,8 +33,11 @@ fmt: ## gofmt and goimports all go files
 	gofmt -l -w .
 	goimports -l -w .
 
+build: ## Build the binary
+	CGO_ENABLED=0 go build -tags $(GO_TAGS) -trimpath -o k8s-image-swapper .
+
 lint: ## Run linters
-	golangci-lint run
+	golangci-lint run --build-tags $(GO_TAGS)
 
 e2e: ## Run end-to-end tests
 	go test -v -run TestHelmDeployment ./test
@@ -42,4 +50,4 @@ awsmock-down: ## Stop the moto server started by awsmock-up
 	-docker stop $(AWSMOCK_CONTAINER)
 
 test-awsmock: ## Run the AWS integration tests against moto (needs awsmock-up; skopeo for the image copy test)
-	AWS_ENDPOINT_URL=http://127.0.0.1:$(AWSMOCK_PORT) go test $(TEST_OPTIONS) -tags awsmock -race -count=1 -run AWSMock -v ./pkg/registry/...
+	AWS_ENDPOINT_URL=http://127.0.0.1:$(AWSMOCK_PORT) go test $(TEST_OPTIONS) -tags awsmock,$(GO_TAGS) -race -count=1 -run AWSMock -v ./pkg/registry/...

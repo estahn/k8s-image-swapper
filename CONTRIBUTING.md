@@ -29,6 +29,11 @@ Install the build and lint dependencies:
 make setup
 ```
 
+Builds, tests and lint runs need the `containers_image_openpgp` build tag, so
+go.podman.io/image uses its pure Go OpenPGP code instead of cgo and libgpgme.
+The `make` targets set it; pass `-tags containers_image_openpgp` when you run
+`go` yourself.
+
 A good way of making sure everything is all right is running the test suite:
 
 ```sh
@@ -55,8 +60,8 @@ Which runs all the linters and tests.
 
 The ECR client also has tests that run against [moto](https://github.com/getmoto/moto),
 which emulates the ECR and STS APIs locally, so no AWS account or credentials are
-needed. The image copy test also needs [skopeo](https://github.com/containers/skopeo)
-and is skipped without it. With Docker running:
+needed. The image copy test runs with each image backend; its skopeo case needs
+[skopeo](https://github.com/containers/skopeo) and is skipped without it. With Docker running:
 
 ```sh
 make awsmock-up test-awsmock awsmock-down
@@ -65,7 +70,7 @@ make awsmock-up test-awsmock awsmock-down
 If you already run moto elsewhere, point the tests at it:
 
 ```sh
-AWS_ENDPOINT_URL=http://127.0.0.1:5000 go test -tags awsmock -run AWSMock ./pkg/registry/...
+AWS_ENDPOINT_URL=http://127.0.0.1:5000 go test -tags awsmock,containers_image_openpgp -run AWSMock ./pkg/registry/...
 ```
 
 The tests refuse to run against a real `amazonaws.com` endpoint and ignore your

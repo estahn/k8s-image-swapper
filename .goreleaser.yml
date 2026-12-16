@@ -17,6 +17,8 @@ builds:
     mod_timestamp: '{{ .CommitTimestamp }}'
     flags:
       - -trimpath
+      # Use the pure Go OpenPGP code of go.podman.io/image instead of cgo gpgme.
+      - -tags=containers_image_openpgp
     ldflags:
       - -s -w
 
