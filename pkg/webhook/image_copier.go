@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/opencontainers/go-digest"
 	"github.com/rs/zerolog/log"
 	"go.podman.io/image/v5/docker/reference"
 	ctypes "go.podman.io/image/v5/types"
@@ -25,6 +26,12 @@ type ImageCopier struct {
 
 	imagePullPolicy corev1.PullPolicy
 	imageSwapper    *ImageSwapper
+
+	// authFile is the path of the auth file for the source registry, once
+	// sourceAuthFile has written it.
+	authFile string
+	// sourceDigest is the digest of the source image, once isUpToDate has read it.
+	sourceDigest digest.Digest
 
 	context       context.Context
 	cancelContext context.CancelFunc
@@ -50,6 +57,7 @@ func (ic *ImageCopier) start() {
 	if _, hasDeadline := ic.context.Deadline(); hasDeadline {
 		defer ic.cancelContext()
 	}
+	defer ic.removeAuthFile()
 
 	// list of actions to execute in order to copy an image
 	tasks := []*Task{
@@ -101,15 +109,87 @@ func (ic *ImageCopier) taskCheckImage() error {
 	if imageAlreadyExists && ic.targetTagRef != nil {
 		imageAlreadyExists = registryClient.ImageExists(ic.context, ic.targetTagRef)
 	}
-	imageAlreadyExists = imageAlreadyExists && ic.imagePullPolicy != corev1.PullAlways
 
 	if err := ic.context.Err(); err != nil {
 		return err
-	} else if imageAlreadyExists {
+	}
+	if !imageAlreadyExists {
+		return nil
+	}
+
+	// The image is in the target registry. An image given by tag may have
+	// moved on in its source registry since it was copied, e.g. "latest".
+	if !ic.shouldCheckForUpdate() || ic.isUpToDate() {
 		return ErrImageAlreadyPresent
 	}
 
 	return nil
+}
+
+// shouldCheckForUpdate reports whether the copy in the target registry should
+// be compared with the source: on every admission of a pod that pulls the
+// image always, and once per imageRefreshInterval otherwise. Images pinned
+// by digest can't change, so they are never checked.
+func (ic *ImageCopier) shouldCheckForUpdate() bool {
+	if pinnedByDigest(ic.sourceImageRef) {
+		return false
+	}
+	if ic.imagePullPolicy == corev1.PullAlways {
+		return true
+	}
+	return ic.imageSwapper.refresh.due(ic.destinationKey())
+}
+
+// isUpToDate compares the digests of the source image and its copy, asking
+// both registries with HEAD requests, which Docker Hub doesn't count as
+// pulls. If either digest can't be read, the image is copied again, as
+// before digests were compared.
+func (ic *ImageCopier) isUpToDate() bool {
+	ctx := ic.context
+	registryClient := ic.imageSwapper.registryClient
+
+	authFile, err := ic.sourceAuthFile()
+	if err != nil {
+		log.Ctx(ctx).Debug().Err(err).Msg("unable to compare image digests, copying the image")
+		return false
+	}
+
+	sourceDigest, err := registryClient.ImageDigest(ctx, ic.sourceImageRef, authFile)
+	if err != nil {
+		log.Ctx(ctx).Debug().Err(err).Msg("unable to get the digest of the source image, copying the image")
+		return false
+	}
+	ic.sourceDigest = sourceDigest
+
+	// A copy limited by imageCopyArchitectures has a digest of its own, so
+	// the source digest of the last copy is remembered and compared instead.
+	if copied, ok := ic.imageSwapper.copiedDigests.Load(ic.destinationKey()); ok && copied == sourceDigest {
+		log.Ctx(ctx).Trace().Str("digest", sourceDigest.String()).Msg("target image is up to date")
+		return true
+	}
+
+	targetDigest, err := registryClient.ImageDigest(ctx, ic.destination(), "")
+	if err != nil {
+		log.Ctx(ctx).Debug().Err(err).Msg("unable to get the digest of the target image, copying the image")
+		return false
+	}
+
+	if sourceDigest != targetDigest {
+		log.Ctx(ctx).Info().
+			Str("source-digest", sourceDigest.String()).
+			Str("target-digest", targetDigest.String()).
+			Msg("source image changed, copying it again")
+		return false
+	}
+
+	log.Ctx(ctx).Trace().Str("digest", sourceDigest.String()).Msg("target image is up to date")
+	return true
+}
+
+// pinnedByDigest reports whether ref names its image by digest.
+func pinnedByDigest(ref ctypes.ImageReference) bool {
+	_, ok := ref.DockerReference().(reference.Canonical)
+	return ok
 }
 
 func (ic *ImageCopier) taskCreateRepository() error {
@@ -124,25 +204,11 @@ func (ic *ImageCopier) taskCreateRepository() error {
 
 func (ic *ImageCopier) taskCopyImage() error {
 	ctx := ic.context
-	// Retrieve secrets and auth credentials
-	imagePullSecrets, err := ic.imageSwapper.imagePullSecretProvider.GetImagePullSecrets(ctx, ic.sourcePod)
-	// not possible at the moment
+
+	authFile, err := ic.sourceAuthFile()
 	if err != nil {
 		return err
 	}
-
-	authFile, err := imagePullSecrets.AuthFile()
-	if err != nil {
-		// Without an auth file there is nothing to hand to the copy backend, and
-		// continuing would dereference a nil *os.File (issue #135).
-		return fmt.Errorf("generating auth file: %w", err)
-	}
-
-	defer func() {
-		if err := os.RemoveAll(authFile.Name()); err != nil {
-			log.Ctx(ctx).Err(err).Str("file", authFile.Name()).Msg("failed removing auth file")
-		}
-	}()
 
 	if err := ctx.Err(); err != nil {
 		return err
@@ -153,7 +219,56 @@ func (ic *ImageCopier) taskCopyImage() error {
 	//
 	//	or transform registryClient creds into auth compatible form, e.g.
 	//	{"auths":{"aws_account_id.dkr.ecr.region.amazonaws.com":{"username":"AWS","password":"..."	}}}
-	return ic.imageSwapper.registryClient.CopyImage(ctx, ic.sourceImageRef, authFile.Name(), ic.destination(), ic.imageSwapper.registryClient.Credentials())
+	if err := ic.imageSwapper.registryClient.CopyImage(ctx, ic.sourceImageRef, authFile, ic.destination(), ic.imageSwapper.registryClient.Credentials()); err != nil {
+		return err
+	}
+
+	if ic.sourceDigest != "" {
+		ic.imageSwapper.copiedDigests.Store(ic.destinationKey(), ic.sourceDigest)
+	}
+	return nil
+}
+
+// sourceAuthFile returns the path of an auth file with the pull secrets of the
+// pod, for reading the source image. It is written on first use and removed
+// by removeAuthFile.
+func (ic *ImageCopier) sourceAuthFile() (string, error) {
+	if ic.authFile != "" {
+		return ic.authFile, nil
+	}
+
+	// Retrieve secrets and auth credentials
+	imagePullSecrets, err := ic.imageSwapper.imagePullSecretProvider.GetImagePullSecrets(ic.context, ic.sourcePod)
+	// not possible at the moment
+	if err != nil {
+		return "", err
+	}
+
+	authFile, err := imagePullSecrets.AuthFile()
+	if err != nil {
+		// Without an auth file there is nothing to hand to the copy backend, and
+		// continuing would dereference a nil *os.File (issue #135).
+		return "", fmt.Errorf("generating auth file: %w", err)
+	}
+
+	ic.authFile = authFile.Name()
+	return ic.authFile, nil
+}
+
+// removeAuthFile removes the auth file written by sourceAuthFile, if any.
+func (ic *ImageCopier) removeAuthFile() {
+	if ic.authFile == "" {
+		return
+	}
+	if err := os.RemoveAll(ic.authFile); err != nil {
+		log.Ctx(ic.context).Err(err).Str("file", ic.authFile).Msg("failed removing auth file")
+	}
+	ic.authFile = ""
+}
+
+// destinationKey identifies the destination in the refresh bookkeeping.
+func (ic *ImageCopier) destinationKey() string {
+	return ic.destination().DockerReference().String()
 }
 
 // destination is where the image is pushed: the tag when the source has one

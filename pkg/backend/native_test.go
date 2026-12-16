@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -241,6 +243,65 @@ func TestNativeCopyDigestToTag(t *testing.T) {
 
 	require.NoError(t, n.Copy(ctx, srcRef, Credentials{}, dstRef, Credentials{}))
 	assert.Equal(t, want, dst.digest(t, "docker.io/library/app:1.0"))
+}
+
+// TestNativeDigest checks that Digest finds a changed source image with HEAD
+// requests only: Docker Hub counts manifest GETs as pulls, but not HEADs.
+func TestNativeDigest(t *testing.T) {
+	certDir := t.TempDir()
+	src := startRegistry(t, certDir)
+	dst := startRegistry(t, certDir)
+
+	// Count the manifest requests the source registry receives, by method.
+	var mu sync.Mutex
+	manifestRequests := map[string]int{}
+	countRequests := func() map[string]int {
+		mu.Lock()
+		defer mu.Unlock()
+		counted := maps.Clone(manifestRequests)
+		clear(manifestRequests)
+		return counted
+	}
+	handler := src.srv.Config.Handler
+	src.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/manifests/") {
+			mu.Lock()
+			manifestRequests[r.Method]++
+			mu.Unlock()
+		}
+		handler.ServeHTTP(w, r)
+	})
+
+	n := newTestNative(certDir)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	srcRef := mustRef(t, src.host+"/library/app:latest")
+	dstRef := mustRef(t, dst.host+"/docker.io/library/app:latest")
+
+	first := src.pushIndex(t, "library/app:latest")
+	require.NoError(t, n.Copy(ctx, srcRef, Credentials{}, dstRef, Credentials{}))
+	countRequests()
+
+	srcDigest, err := n.Digest(ctx, srcRef, Credentials{})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{http.MethodHead: 1}, countRequests(), "the digest is read without downloading the manifest")
+	assert.Equal(t, first.String(), srcDigest.String())
+
+	dstDigest, err := n.Digest(ctx, dstRef, Credentials{})
+	require.NoError(t, err)
+	assert.Equal(t, srcDigest, dstDigest, "a copied image has the digest of its source")
+
+	second := src.pushIndex(t, "library/app:latest")
+	countRequests()
+	srcDigest, err = n.Digest(ctx, srcRef, Credentials{})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{http.MethodHead: 1}, countRequests())
+	assert.Equal(t, second.String(), srcDigest.String())
+	assert.NotEqual(t, srcDigest, dstDigest, "a new push to the tag changes the digest")
+
+	_, err = n.Digest(ctx, mustRef(t, src.host+"/library/missing:latest"), Credentials{})
+	require.Error(t, err)
 }
 
 // platforms returns the platforms of the image index at repo:tag.

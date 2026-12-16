@@ -123,6 +123,7 @@ A mutating webhook for Kubernetes, pointing the images to a new location.`,
 			webhook.ImageCopyDeadline(imageCopyDeadline),
 			webhook.CreateRepository(cfg.Target.CreateRepository),
 			webhook.ImageCopySkipRegistries(cfg.ImageCopySkipRegistries),
+			webhook.ImageRefreshInterval(cfg.ImageRefreshInterval),
 		)
 		wh, err := webhook.NewWebhook(swapper)
 		if err != nil {

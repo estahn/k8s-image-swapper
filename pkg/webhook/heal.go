@@ -83,6 +83,10 @@ func (p *ImageSwapper) Heal(ctx context.Context, pod *corev1.Pod, image string) 
 		imageSwapper:    p,
 		context:         logger.WithContext(context.Background()),
 	}
+	// The copy that was deleted no longer matches the source digest
+	// remembered for it, so let the next refresh compare digests afresh.
+	p.copiedDigests.Delete(imageCopier.destinationKey())
+
 	p.copier.Submit(imageCopier.start)
 
 	return true

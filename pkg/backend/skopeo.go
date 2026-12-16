@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 
+	"github.com/opencontainers/go-digest"
 	"github.com/rs/zerolog/log"
 	"go.podman.io/image/v5/docker/reference"
 	ctypes "go.podman.io/image/v5/types"
@@ -112,6 +113,14 @@ func (s *Skopeo) Exists(ctx context.Context, ref ctypes.ImageReference, creds Cr
 
 	log.Ctx(ctx).Trace().Str("ref", image).Msg("found in target repository")
 	return true, nil
+}
+
+// Digest asks the registry for the digest of the image with a HEAD request.
+// skopeo has no command for that (skopeo inspect fetches the whole manifest,
+// which Docker Hub counts as a pull), so the lookup runs in-process with the
+// library skopeo is built on.
+func (s *Skopeo) Digest(ctx context.Context, ref ctypes.ImageReference, creds Credentials) (digest.Digest, error) {
+	return NewNative().Digest(ctx, ref, creds)
 }
 
 // Copy runs skopeo copy for all architectures of the image.

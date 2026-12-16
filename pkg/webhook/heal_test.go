@@ -80,12 +80,20 @@ func TestImageSwapper_Heal(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
 
+			for _, ref := range tt.wantForgotten {
+				swapper.copiedDigests.Store(ref, "sha256:stale")
+			}
+
 			healed := swapper.Heal(ctx, pod, tt.image)
 			copier.StopAndWait()
 
 			assert.Equal(t, tt.wantHealed, healed)
 			assert.Equal(t, tt.wantForgotten, client.forgotten)
 			assert.Equal(t, tt.wantCopy, client.copies)
+			if tt.wantHealed {
+				_, remembered := swapper.copiedDigests.Load(tt.wantForgotten[len(tt.wantForgotten)-1])
+				assert.False(t, remembered, "remembered source digest is dropped")
+			}
 		})
 	}
 }

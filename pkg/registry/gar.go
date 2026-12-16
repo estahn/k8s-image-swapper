@@ -13,6 +13,7 @@ import (
 	"github.com/estahn/k8s-image-swapper/v2/pkg/backend"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
 	"github.com/go-co-op/gocron"
+	"github.com/opencontainers/go-digest"
 	"go.podman.io/image/v5/docker/reference"
 	ctypes "go.podman.io/image/v5/types"
 	"google.golang.org/api/option"
@@ -82,6 +83,16 @@ func (e *GARClient) CopyImage(ctx context.Context, srcRef ctypes.ImageReference,
 	}
 
 	return e.backend.Copy(ctx, srcRef, src, destRef, backend.Credentials{Creds: destCreds})
+}
+
+// ImageDigest returns the digest of the image, using the client's credentials
+// for Artifact Registry images and the auth file srcCreds for others.
+func (e *GARClient) ImageDigest(ctx context.Context, imageRef ctypes.ImageReference, srcCreds string) (digest.Digest, error) {
+	creds := backend.Credentials{AuthFile: srcCreds}
+	if strings.HasSuffix(reference.Domain(imageRef.DockerReference()), "-docker.pkg.dev") {
+		creds = backend.Credentials{Creds: e.Credentials()}
+	}
+	return e.backend.Digest(ctx, imageRef, creds)
 }
 
 func (e *GARClient) PullImage() error {

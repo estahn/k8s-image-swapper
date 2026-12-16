@@ -142,6 +142,23 @@ func (n *Native) Exists(ctx context.Context, ref ctypes.ImageReference, creds Cr
 	}
 }
 
+// Digest asks the registry for the digest of the image with a HEAD request.
+func (n *Native) Digest(ctx context.Context, ref ctypes.ImageReference, creds Credentials) (digest.Digest, error) {
+	sc := n.systemContext(creds)
+
+	var d digest.Digest
+	err := retry.IfNecessary(ctx, func() error {
+		var err error
+		d, err = docker.GetDigest(ctx, sc, ref)
+		return err
+	}, n.retryOptions())
+	if err != nil {
+		return "", fmt.Errorf("getting digest of %s: %w", ref.StringWithinTransport(), err)
+	}
+
+	return d, nil
+}
+
 // Copy copies the image. When Architectures is set and the source is a
 // multi-architecture image, only the Linux images for those architectures are
 // copied and the others are removed from the copied index.

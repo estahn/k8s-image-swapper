@@ -11,6 +11,7 @@ import (
 	"github.com/estahn/k8s-image-swapper/v2/pkg/config"
 	"github.com/estahn/k8s-image-swapper/v2/pkg/types"
 
+	"github.com/opencontainers/go-digest"
 	ctypes "go.podman.io/image/v5/types"
 )
 
@@ -25,6 +26,10 @@ type Client interface {
 	// ForgetImage drops ref from the image existence cache, so the next
 	// ImageExists call asks the registry again.
 	ForgetImage(ref ctypes.ImageReference)
+	// ImageDigest returns the digest of the image, uncached. Images in this
+	// registry are read with its own credentials, others with the auth file
+	// at srcCreds, the same as the source of CopyImage.
+	ImageDigest(ctx context.Context, ref ctypes.ImageReference, srcCreds string) (digest.Digest, error)
 
 	// Endpoint returns the domain of the registry
 	Endpoint() string
@@ -90,6 +95,10 @@ type offlineBackend struct{}
 
 func (offlineBackend) Exists(context.Context, ctypes.ImageReference, backend.Credentials) (bool, error) {
 	return false, nil
+}
+
+func (offlineBackend) Digest(context.Context, ctypes.ImageReference, backend.Credentials) (digest.Digest, error) {
+	return "", errors.New("image lookups are not available in mock registry clients")
 }
 
 func (offlineBackend) Copy(context.Context, ctypes.ImageReference, backend.Credentials, ctypes.ImageReference, backend.Credentials) error {
