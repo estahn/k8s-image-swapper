@@ -22,6 +22,12 @@ import (
 type Skopeo struct {
 	// Binary is the skopeo executable; "skopeo" looks it up on PATH.
 	Binary string
+	// PolicyFile is a containers-policy.json(5) file passed with --policy.
+	// Empty uses skopeo's default policy.
+	PolicyFile string
+	// RegistriesDir is a containers-registries.d(5) directory passed with
+	// --registries.d. Empty uses skopeo's default.
+	RegistriesDir string
 }
 
 // NewSkopeo returns a Backend that runs skopeo from PATH.
@@ -136,11 +142,21 @@ func (s *Skopeo) Copy(ctx context.Context, src ctypes.ImageReference, srcCreds C
 		return err
 	}
 
-	args := []string{
-		"--override-os", "linux",
+	args := []string{"--override-os", "linux"}
+	if s.PolicyFile != "" {
+		args = append(args, "--policy", s.PolicyFile)
+	}
+	if s.RegistriesDir != "" {
+		args = append(args, "--registries.d", s.RegistriesDir)
+	}
+	args = append(args,
 		"copy",
 		"--multi-arch", "all",
 		"--retry-times", "3",
+	)
+	if s.PolicyFile != "" || s.RegistriesDir != "" {
+		// Signatures are only read to verify the source, as in the native backend.
+		args = append(args, "--remove-signatures")
 	}
 	if pinnedByDigest(src) {
 		args = append(args, "--preserve-digests")

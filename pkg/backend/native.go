@@ -36,6 +36,11 @@ type Native struct {
 	// Architectures limits which Linux images of a multi-architecture image
 	// are copied, e.g. "amd64" or "arm64". Empty copies all of them.
 	Architectures []string
+	// Policy decides which source images may be copied. Nil accepts every image.
+	Policy *signature.Policy
+	// RegistriesDir is a containers-registries.d(5) directory that says where
+	// the signatures of an image are stored. Empty uses the library default.
+	RegistriesDir string
 }
 
 // NewNative returns a Backend that retries failed operations three times,
@@ -44,9 +49,10 @@ func NewNative() *Native {
 	return &Native{MaxRetry: 3}
 }
 
-// acceptAnything is the signature policy for copies. k8s-image-swapper mirrors
-// images as they are and does not verify signatures, the same as skopeo with
-// its default policy. Setting the policy here means no policy.json is needed.
+// acceptAnything is the signature policy for copies when none is configured.
+// k8s-image-swapper then mirrors images as they are and does not verify
+// signatures, the same as skopeo with its default policy. Setting the policy
+// here means no policy.json is needed.
 var acceptAnything = &signature.Policy{
 	Default: signature.PolicyRequirements{signature.NewPRInsecureAcceptAnything()},
 }
@@ -60,6 +66,7 @@ func (n *Native) systemContext(creds Credentials) *ctypes.SystemContext {
 		// Spool large blobs to TMPDIR (default /tmp, writable in the Helm chart)
 		// rather than /var/tmp, which may sit on a read-only root filesystem.
 		BigFilesTemporaryDir: os.TempDir(),
+		RegistriesDirPath:    n.RegistriesDir,
 	}
 
 	if creds.InsecureSkipTLSVerify {
@@ -79,6 +86,11 @@ func (n *Native) systemContext(creds Credentials) *ctypes.SystemContext {
 	}
 
 	return sc
+}
+
+// verifies reports whether a signature policy or registries.d directory is configured.
+func (n *Native) verifies() bool {
+	return n.Policy != nil || n.RegistriesDir != ""
 }
 
 func (n *Native) retryOptions() *retry.Options {
@@ -163,7 +175,11 @@ func (n *Native) Digest(ctx context.Context, ref ctypes.ImageReference, creds Cr
 // multi-architecture image, only the Linux images for those architectures are
 // copied and the others are removed from the copied index.
 func (n *Native) Copy(ctx context.Context, src ctypes.ImageReference, srcCreds Credentials, dest ctypes.ImageReference, destCreds Credentials) error {
-	policyContext, err := signature.NewPolicyContext(acceptAnything)
+	policy := acceptAnything
+	if n.Policy != nil {
+		policy = n.Policy
+	}
+	policyContext, err := signature.NewPolicyContext(policy)
 	if err != nil {
 		return fmt.Errorf("creating signature policy context: %w", err)
 	}
@@ -187,6 +203,11 @@ func (n *Native) Copy(ctx context.Context, src ctypes.ImageReference, srcCreds C
 			// A digest pinned source is often pushed by tag; keep its digest so
 			// pods can pull the copy by that digest.
 			PreserveDigests: pinnedByDigest(src),
+			// Signatures are only read to verify the source. Copying them
+			// would fail for a target registry that has no signature storage
+			// configured in RegistriesDir; imageCopySignatures copies cosign
+			// signatures instead.
+			RemoveSignatures: n.verifies(),
 		}
 
 		copySrc := src

@@ -368,6 +368,25 @@ imageCopyArchitectures:
 			},
 		},
 		{
+			name: "should render image verification",
+			cfg: `
+imageVerification:
+  policyFile: /etc/k8s-image-swapper/policy.json
+  registriesDir: /etc/k8s-image-swapper/registries.d
+`,
+			expCfg: Config{
+				Cache:           defaultCache,
+				ImageBackend:    DefaultImageBackend,
+				ImageSwapPolicy: DefaultImageSwapPolicy,
+				ImageCopyPolicy: DefaultImageCopyPolicy,
+				Target:          defaultTarget,
+				ImageVerification: ImageVerification{
+					PolicyFile:    "/etc/k8s-image-swapper/policy.json",
+					RegistriesDir: "/etc/k8s-image-swapper/registries.d",
+				},
+			},
+		},
+		{
 			name: "should keep configured image swap and copy policies",
 			cfg: `imageSwapPolicy: always
 imageCopyPolicy: immediate`,
