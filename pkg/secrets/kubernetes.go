@@ -62,9 +62,12 @@ func (r *ImagePullSecretsResult) AuthFile() (*os.File, error) {
 	}
 
 	if _, err := tmpfile.Write(r.Aggregate); err != nil {
+		_ = tmpfile.Close()
+		_ = os.Remove(tmpfile.Name())
 		return nil, err
 	}
 	if err := tmpfile.Close(); err != nil {
+		_ = os.Remove(tmpfile.Name())
 		return nil, err
 	}
 
@@ -93,7 +96,7 @@ func (p *KubernetesImagePullSecretsProvider) GetImagePullSecrets(ctx context.Con
 		ServiceAccounts(pod.Namespace).
 		Get(ctx, pod.Spec.ServiceAccountName, metav1.GetOptions{})
 	if err != nil {
-		log.Ctx(ctx).Warn().Msg("error fetching referenced service account, continue without service account imagePullSecrets")
+		log.Ctx(ctx).Warn().Err(err).Msg("error fetching referenced service account, continue without service account imagePullSecrets")
 	}
 
 	if serviceAccount != nil {

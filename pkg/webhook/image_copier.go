@@ -3,6 +3,7 @@ package webhook
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 
 	"github.com/rs/zerolog/log"
@@ -121,7 +122,9 @@ func (ic *ImageCopier) taskCopyImage() error {
 
 	authFile, err := imagePullSecrets.AuthFile()
 	if err != nil {
-		log.Ctx(ctx).Err(err).Msg("failed generating authFile")
+		// Without an auth file there is nothing to hand to the copy backend, and
+		// continuing would dereference a nil *os.File (issue #135).
+		return fmt.Errorf("generating auth file: %w", err)
 	}
 
 	defer func() {
