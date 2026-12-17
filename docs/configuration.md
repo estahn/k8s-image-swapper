@@ -5,13 +5,21 @@ Some options can be overridden via parameters, e.g. `--dry-run`.
 
 ## Dry Run
 
-The option `dryRun` allows to run the webhook without executing the actions, e.g. repository creation,
-image download and manifest mutation.
+The option `dryRun` runs the webhook without taking any action: no repository is created, no image is copied
+and pods are admitted unchanged. Each copy and swap it would make is logged instead
+(`dry-run: would copy image` and `dry-run: would set new container image`), so you can check the result before
+turning it off. With `imageSwapPolicy: exists` the target registry is still asked whether an image exists.
+
+It is off by default. The `--dry-run` flag overrides the config file.
 
 !!! example
     ```yaml
     dryRun: true
     ```
+
+!!! warning
+    Before 2.0.0 this option had no effect. The Helm chart sets `config.dryRun: true` by default, so if you relied
+    on that default, set `config.dryRun: false` before upgrading or images stop being swapped.
 
 ## Log Level & Format
 

@@ -59,6 +59,11 @@ func TestImageSwapper_Heal(t *testing.T) {
 			opts:  []Option{ImageCopyPolicy(types.ImageCopyPolicyNone)},
 		},
 		{
+			name:  "nothing is healed in dry-run mode",
+			image: "registry.example.com/docker.io/library/nginx:1.27",
+			opts:  []Option{DryRun(true)},
+		},
+		{
 			name:  "nothing is healed for a source registry that is not copied",
 			image: "registry.example.com/docker.io/library/nginx:1.27",
 			opts:  []Option{ImageCopySkipRegistries([]string{"docker.io"})},

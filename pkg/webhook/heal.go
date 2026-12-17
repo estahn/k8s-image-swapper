@@ -63,6 +63,14 @@ func (p *ImageSwapper) Heal(ctx context.Context, pod *corev1.Pod, image string) 
 		}
 	}
 
+	if p.dryRun {
+		log.Ctx(ctx).Info().
+			Str("source-image", srcRef.DockerReference().String()).
+			Str("target-image", targetRef.DockerReference().String()).
+			Msg("dry-run: self-healing would copy the image again")
+		return false
+	}
+
 	p.registryClient.ForgetImage(targetRef)
 	if targetTagRef != nil {
 		p.registryClient.ForgetImage(targetTagRef)
