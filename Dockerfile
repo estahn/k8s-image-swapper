@@ -1,6 +1,6 @@
 # Images are copied in-process by the native image backend. skopeo stays in
 # the image as its fallback, installed from the pinned Alpine release.
-FROM alpine:3.25.0
+FROM alpine:3.25.1
 RUN ["apk", "add", "--no-cache", "skopeo"]
 
 COPY k8s-image-swapper /
