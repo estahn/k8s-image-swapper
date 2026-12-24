@@ -52,10 +52,10 @@ github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.14 h1:JjUdAnz7ctGg9nBQqPTb0e
 github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.14/go.mod h1:mmN/lwBl+goOEAExMmKGu00uLfofhTxai7tQFzOrBus=
 github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.1.17 h1:95y7/EqethAhFwMKJ9cDutzBhsS1h8uBwkJ5rp8pNTU=
 github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.1.17/go.mod h1:77baheqr62SkTw77HWH8qpdWTd2gXKN0xg0qLvDSkpk=
-github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.17 h1:vGpVYF/MpOuWbeeznUi4ZMu+95jRynbu3C2AItF81rE=
-github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.17/go.mod h1:DzGXPtvefWkPJeuKuU75XKcWLlAkvNbrojYmT4DPNPU=
-github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.17 h1:k3CyGjg2nU8W4FXnQQY/4PWxMDAmhYd0GLDUkblHcKk=
-github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.17/go.mod h1:5/pXqQLXmQVMbTa5ORMlyD0UtFn9K7WMwQ6kKoE0SkM=
+github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.19 h1:0h578JRG5NDQyPnrjh+PcoNdRIL98WyQFT7EJvSMM3o=
+github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.19/go.mod h1:XINjT1iAu96/uiMtXIYo3RnkySkKcRXx5TVAozZLstc=
+github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.19 h1:FUzXHjsc4tzvrPRCoYFqTnZXR2eYw+LCRU5V9SjWGls=
+github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.19/go.mod h1:S94UR9WHx1p0gigea7Xh02I/0VLnCSNOnMqSJXtCOtM=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.17 h1:inXfHgQeGiUnH15jXcMB5LSHM3FZpIfcm6LiUMYdjQk=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.17/go.mod h1:JzZN0aie11KugBovlwgPnYGwifevSUdHy8gsCWgoEmU=
 github.com/aws/aws-sdk-go-v2/service/acm v1.38.2 h1:ozcwethaFOi2ST9h6MKGq1GAIHP68tjiDqgkWVPwfR8=
@@ -68,8 +68,8 @@ github.com/aws/aws-sdk-go-v2/service/dynamodb v1.57.2 h1:J2ibOhlMLx1o6QwDFsHHfbQ
 github.com/aws/aws-sdk-go-v2/service/dynamodb v1.57.2/go.mod h1:Tj8VcffnduuewrM8HN8xQ9wzzez0CJ0FGSGEovq7Sgs=
 github.com/aws/aws-sdk-go-v2/service/ec2 v1.297.1 h1:9nfacm+uWgbdPaOplvJjxN50qgthexb7GOR/97ygc5o=
 github.com/aws/aws-sdk-go-v2/service/ec2 v1.297.1/go.mod h1:E1pnYwWFZ8N3REmeN9Fe/Zipbpps4HJj8DQGNnLUMYc=
-github.com/aws/aws-sdk-go-v2/service/ecr v1.72.0 h1:D5f+brZrAm9CLoaFlVWgD0Puv5w4YWLC5pFeyWPxTAY=
-github.com/aws/aws-sdk-go-v2/service/ecr v1.72.0/go.mod h1:8A074gs1S0SBk0aUWdR5BdvFleEa2ZeT7oM4vOhj4XA=
+github.com/aws/aws-sdk-go-v2/service/ecr v1.72.2 h1:wzIG01d3G/hKmZ6Q5bdonK2VFbTkSzJbQslfjMwdrZM=
+github.com/aws/aws-sdk-go-v2/service/ecr v1.72.2/go.mod h1:atFV6DNybYq9C7qfyRsatfWFRX9WgOMsaY2mHEsnzfo=
 github.com/aws/aws-sdk-go-v2/service/ecrpublic v1.39.6 h1:pI1S5+Z8cfN/fImioNCHCWKFgm49ZeBhnjffJfRWHYA=
 github.com/aws/aws-sdk-go-v2/service/ecrpublic v1.39.6/go.mod h1:VctLEHQ91HQAWosSGqbNykn4OoxuUVGbE+1SachaXa0=
 github.com/aws/aws-sdk-go-v2/service/ecs v1.78.1 h1:9zSVr4X6X8JNTxSMip2RORaBB+Mu0/IfzNu3iRWZE9c=
