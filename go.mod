@@ -5,7 +5,7 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	cloud.google.com/go/artifactregistry v1.28.1
+	cloud.google.com/go/artifactregistry v1.29.0
 	github.com/alitto/pond v1.9.2
 	github.com/aws/aws-sdk-go-v2 v1.51.1
 	github.com/aws/aws-sdk-go-v2/config v1.34.0
@@ -251,7 +251,7 @@ require (
 	golang.org/x/tools v0.53.0 // indirect
 	gomodules.xyz/jsonpatch/v2 v2.4.0 // indirect
 	google.golang.org/genproto v0.0.0-20261123191846-1e707ab9fbc2 // indirect
-	google.golang.org/genproto/googleapis/api v0.0.0-20261123191846-1e707ab9fbc2 // indirect
+	google.golang.org/genproto/googleapis/api v0.0.0-20261208174415-ec42e8b014cb // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect
 	google.golang.org/grpc v1.86.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
